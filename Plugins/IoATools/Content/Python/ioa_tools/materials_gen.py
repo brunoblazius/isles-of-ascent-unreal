@@ -10,7 +10,7 @@ import unreal
 
 MASTER_DIR = '/Game/IoA/Materials/Master'
 INSTANCE_DIR = '/Game/IoA/Materials/Instances'
-LANDSCAPE_LAYERS = ('Grass', 'Sand', 'Rock')
+LANDSCAPE_LAYERS = ('Grass', 'Sand', 'Rock', 'Mud')  # Mud = dirt trails
 GRASS_WIND ='/Engine/Functions/Engine_MaterialFunctions01/WorldPositionOffset/SimpleGrassWind.SimpleGrassWind'
 
 mel = unreal.MaterialEditingLibrary
@@ -243,6 +243,9 @@ def build_landscape(grass_type=None):
                  _color(mat, 'ColorSandWet', (0.250, 0.190, 0.110), -1300, 450), noise, -1000, 350)
     rock = _lerp(mat, _color(mat, 'ColorRock', (0.180, 0.110, 0.070), -1300, 600),
                  _color(mat, 'ColorRockVariation', (0.110, 0.075, 0.050), -1300, 750), noise, -1000, 650)
+    # Packed orange dirt like the forest kit's trails.
+    mud = _lerp(mat, _color(mat, 'ColorTrail', (0.330, 0.150, 0.060), -1300, 900),
+                _color(mat, 'ColorTrailVariation', (0.240, 0.110, 0.045), -1300, 1050), noise, -1000, 950)
     blend = _expr(mat, unreal.MaterialExpressionLandscapeLayerBlend, -700, 200)
     inputs = []
     for name in LANDSCAPE_LAYERS:
@@ -251,7 +254,7 @@ def build_landscape(grass_type=None):
         li.set_editor_property('blend_type', unreal.LandscapeLayerBlendType.LB_WEIGHT_BLEND)
         inputs.append(li)
     blend.set_editor_property('layers', inputs)
-    for name, src in zip(LANDSCAPE_LAYERS, (grass, sand, rock)):
+    for name, src in zip(LANDSCAPE_LAYERS, (grass, sand, rock, mud)):
         mel.connect_material_expressions(src, '', blend, f'Layer {name}')
     mel.connect_material_property(blend, '', unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(_scalar(mat, 'Roughness', 0.9, -500, 450), '', unreal.MaterialProperty.MP_ROUGHNESS)

@@ -61,10 +61,57 @@ ROCK_SLOPE = 1.40       # rise/run where rock starts (~55 deg; boulder walls cov
 ROCK_FADE = 0.20
 
 
+# Dirt trails between the points of interest (meters). Each is a list of
+# control points; the trail follows a Catmull-Rom curve through them.
+TRAILS = [
+    [(-230, 20), (-190, 60), (-130, 110), (-70, 160), (-20, 190)],       # spawn -> forest
+    [(-20, 190), (40, 150), (90, 60), (140, -40), (170, -120), (181, -152)],  # forest -> quarry rim
+    [(-230, 20), (-238, -40), (-232, -100), (-226, -134)],               # spawn -> cove shore
+]
+TRAIL_HALF_WIDTH = 1.6   # m
+TRAIL_FADE = 1.2         # m of soft edge
+
+
+def _catmull(p0, p1, p2, p3, t):
+    t2, t3 = t * t, t * t * t
+    return tuple(0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
+                 for a, b, c, d in zip(p0, p1, p2, p3))
+
+
+def trail_points(spacing=1.0):
+    """Dense points along every trail, about `spacing` meters apart."""
+    pts = []
+    for ctrl in TRAILS:
+        c = [ctrl[0]] + ctrl + [ctrl[-1]]
+        for i in range(len(c) - 3):
+            seg = math.dist(c[i + 1], c[i + 2])
+            n = max(2, int(seg / spacing))
+            pts.extend(_catmull(c[i], c[i + 1], c[i + 2], c[i + 3], k / n) for k in range(n))
+    return pts
+
+
+def trail_distance_field(width, height, origin_x, origin_y):
+    """Distance (m) from each heightmap vertex to the nearest trail, capped at 10 m."""
+    cap = 10.0
+    field = [[cap] * width for _ in range(height)]
+    for px, py in trail_points(0.75):
+        # Wobble the width a little along the trail so edges look trodden, not ruled.
+        wob = 0.35 * math.sin(px * 0.21 + py * 0.17)
+        i0, j0 = int(px - origin_x), int(py - origin_y)
+        for j in range(max(0, j0 - 6), min(height, j0 + 7)):
+            row = field[j]
+            for i in range(max(0, i0 - 6), min(width, i0 + 7)):
+                d = math.hypot(origin_x + i - px, origin_y + j - py) - wob
+                if d < row[i]:
+                    row[i] = d
+    return field
+
+
 def write_layer_weights(path_prefix, width, height, origin_x, origin_y):
-    """Writes <prefix>_Grass/_Sand/_Rock.r8 weight files (bytes summing to ~255 per vertex)."""
+    """Writes <prefix>_Grass/_Sand/_Rock/_Mud.r8 weight files (bytes summing to ~255 per vertex)."""
     h = [[height_at(origin_x + i, origin_y + j) for i in range(width)] for j in range(height)]
-    out = {'Grass': bytearray(), 'Sand': bytearray(), 'Rock': bytearray()}
+    trail = trail_distance_field(width, height, origin_x, origin_y)
+    out = {'Grass': bytearray(), 'Sand': bytearray(), 'Rock': bytearray(), 'Mud': bytearray()}
     for j in range(height):
         row = h[j]
         up = h[max(0, j - 1)]
@@ -74,12 +121,13 @@ def write_layer_weights(path_prefix, width, height, origin_x, origin_y):
             dy = (dn[i] - up[i]) / 2.0
             slope = (dx * dx + dy * dy) ** 0.5
             rock = smoothstep(ROCK_SLOPE, ROCK_SLOPE + ROCK_FADE, slope)
-            sand = (1.0 - smoothstep(SAND_TOP, SAND_TOP + SAND_FADE, row[i])) * (1.0 - rock)
-            grass = 1.0 - rock - sand
-            r, s = round(rock * 255), round(sand * 255)
+            mud = (1.0 - smoothstep(TRAIL_HALF_WIDTH, TRAIL_HALF_WIDTH + TRAIL_FADE, trail[j][i])) * (1.0 - rock)
+            sand = (1.0 - smoothstep(SAND_TOP, SAND_TOP + SAND_FADE, row[i])) * (1.0 - rock - mud)
+            r, m, s = round(rock * 255), round(mud * 255), round(sand * 255)
             out['Rock'].append(r)
+            out['Mud'].append(m)
             out['Sand'].append(s)
-            out['Grass'].append(max(0, 255 - r - s))
+            out['Grass'].append(max(0, 255 - r - m - s))
     paths = {}
     for name, data in out.items():
         paths[name] = f'{path_prefix}_{name}.r8'

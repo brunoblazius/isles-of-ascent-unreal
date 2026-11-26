@@ -40,8 +40,22 @@ def groves(x, y):
     return max(main, min(1.0, max(0.0, (n - 0.3) * 1.2)))
 
 
+TRAIL_CLEARANCE = 3.5  # m from a trail's centre line
+_trail_cells = {}
+for _px, _py in ig.trail_points(1.5):
+    _trail_cells.setdefault((int(_px // 10), int(_py // 10)), []).append((_px, _py))
+
+
+def near_trail(x, y, clearance=TRAIL_CLEARANCE):
+    cx, cy = int(x // 10), int(y // 10)
+    return any((x - px) ** 2 + (y - py) ** 2 < clearance * clearance
+               for i in (-1, 0, 1) for j in (-1, 0, 1) for px, py in _trail_cells.get((cx + i, cy + j), ()))
+
+
 def usable(x, y, max_slope):
     if any(math.hypot(x - cx, y - cy) < r for cx, cy, r in KEEP_CLEAR):
+        return False
+    if near_trail(x, y):
         return False
     return ig.height_at(x, y) >= MIN_HEIGHT and slope_at(x, y) <= max_slope
 
