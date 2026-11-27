@@ -48,6 +48,9 @@ protected:
 	/** Wires Button's click to Callback; the handler lives until the next Refresh clears Actions. */
 	void OnClick(UButton* Button, TFunction<void()> Callback);
 
+	/** Runs Enter/Leave when the mouse moves onto / off Button. */
+	void OnHover(UButton* Button, TFunction<void()> Enter, TFunction<void()> Leave);
+
 	/** Rebuilds on the next tick, so a button can trigger it from its own click handler. */
 	void RequestRefresh() { bRefreshPending = true; }
 

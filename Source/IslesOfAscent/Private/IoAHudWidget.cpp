@@ -7,6 +7,9 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "IoAInventoryComponent.h"
 #include "IoAResourceNode.h"
@@ -16,6 +19,8 @@ void UIoAHudWidget::Init(UIoAInventoryComponent* InInventory)
 {
 	Inventory = InInventory;
 	InInventory->OnItemGained.AddDynamic(this, &UIoAHudWidget::ShowGain);
+	InInventory->OnNotice.AddDynamic(this, &UIoAHudWidget::ShowNotice);
+	InInventory->OnInventoryChanged.AddDynamic(this, &UIoAHudWidget::RefreshHotbar);
 }
 
 TSharedRef<SWidget> UIoAHudWidget::RebuildWidget()
@@ -47,7 +52,8 @@ void UIoAHudWidget::BuildTree()
 	UBorder* Chip = WidgetTree->ConstructWidget<UBorder>();
 	Chip->SetBrush(IoAUI::RoundedBrush(IoAUI::CellHover, IoAUI::Gold, 6.f, 1.5f));
 	Chip->SetPadding(FMargin(10.f, 2.f));
-	Chip->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("E")), 15, true));
+	PromptKey = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("E")), 15, true);
+	Chip->SetContent(PromptKey);
 	PromptRow->AddChildToHorizontalBox(Chip)->SetVerticalAlignment(VAlign_Center);
 	PromptText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 16, true);
 	UHorizontalBoxSlot* PromptSlot = PromptRow->AddChildToHorizontalBox(PromptText);
@@ -55,7 +61,7 @@ void UIoAHudWidget::BuildTree()
 	PromptSlot->SetVerticalAlignment(VAlign_Center);
 	Prompt = PromptPanel;
 	Prompt->SetVisibility(ESlateVisibility::Collapsed);
-	Place(Prompt, FVector2D(0.5f, 1.f), FVector2D(0.f, -150.f));
+	Place(Prompt, FVector2D(0.5f, 1.f), FVector2D(0.f, -122.f));
 
 	UBorder* ToastPanel = IoAUI::MakePanel(WidgetTree, FMargin(12.f, 6.f), 10.f);
 	UHorizontalBox* ToastRow = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -68,7 +74,7 @@ void UIoAHudWidget::BuildTree()
 	ToastSlot->SetVerticalAlignment(VAlign_Center);
 	Toast = ToastPanel;
 	Toast->SetVisibility(ESlateVisibility::Collapsed);
-	Place(Toast, FVector2D(0.5f, 1.f), FVector2D(0.f, -210.f));
+	Place(Toast, FVector2D(0.5f, 1.f), FVector2D(0.f, -180.f));
 
 	UHorizontalBox* HintRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	HintRow->AddChildToHorizontalBox(IoAUI::MakeKeyHint(WidgetTree, FText::FromString(TEXT("TAB")), FText::FromString(TEXT("Inventário"))));
@@ -77,6 +83,10 @@ void UIoAHudWidget::BuildTree()
 	HintRow->SetRenderOpacity(0.8f);
 	Hints = HintRow;
 	Place(Hints, FVector2D(0.f, 1.f), FVector2D(28.f, -24.f));
+
+	HotbarRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Place(HotbarRow, FVector2D(0.5f, 1.f), FVector2D(0.f, -20.f));
+	RefreshHotbar();
 }
 
 void UIoAHudWidget::SetPanelOpen(bool bOpen)
@@ -90,12 +100,23 @@ void UIoAHudWidget::SetPanelOpen(bool bOpen)
 
 void UIoAHudWidget::ShowGain(UIoAItemData* Item, int32 Count)
 {
+	ShowToast(FText::Format(FText::FromString(TEXT("+{0} {1}")), FText::AsNumber(Count), IoAUI::ItemName(Item)), IoAUI::ItemIcon(Item), IoAUI::Gold);
+}
+
+void UIoAHudWidget::ShowNotice(const FText& Message)
+{
+	ShowToast(Message, nullptr, IoAUI::Text);
+}
+
+void UIoAHudWidget::ShowToast(const FText& Text, UTexture2D* Icon, const FLinearColor& Color)
+{
 	if (!Toast)
 	{
 		return;
 	}
-	ToastText->SetText(FText::Format(FText::FromString(TEXT("+{0} {1}")), FText::AsNumber(Count), IoAUI::ItemName(Item)));
-	if (UTexture2D* Icon = IoAUI::ItemIcon(Item))
+	ToastText->SetText(Text);
+	ToastText->SetColorAndOpacity(FSlateColor(Color));
+	if (Icon)
 	{
 		ToastIcon->SetBrushFromTexture(Icon);
 		ToastIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -123,14 +144,69 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 
 	const UIoAInventoryComponent* Inv = Inventory.Get();
-	const AIoAResourceNode* Node = (Inv && !bPanelOpen) ? Inv->FindResourceInReach() : nullptr;
-	if (Node && Node->Yield)
+	FIoAHarvestTarget Target;
+	if (Inv && !bPanelOpen && Inv->FindAnyTarget(Target) && Target.Yield())
 	{
-		PromptText->SetText(FText::Format(FText::FromString(TEXT("Coletar {0}")), IoAUI::ItemName(Node->Yield)));
+		const FText Action = FText::Format(FText::FromString(TEXT("{0} {1}")), Target.ActionName(), IoAUI::ItemName(Target.Yield()));
+		const bool bHasTool = Inv->HasToolFor(Target);
+		PromptKey->SetText(FText::FromString(Target.NeedsTool() ? TEXT("Clique") : TEXT("E")));
+		PromptText->SetText(bHasTool ? Action
+			: FText::Format(FText::FromString(TEXT("{0}  (precisa de {1})")), Action, IoAUI::ItemName(Target.RequiredTool())));
+		PromptText->SetColorAndOpacity(FSlateColor(bHasTool ? IoAUI::Text : IoAUI::TextDim));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 	else
 	{
 		Prompt->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UIoAHudWidget::RefreshHotbar()
+{
+	const UIoAInventoryComponent* Inv = Inventory.Get();
+	if (!Inv || !HotbarRow)
+	{
+		return;
+	}
+	HotbarRow->ClearChildren();
+	const UIoAItemData* InHand = Inv->GetEquipped(EIoAEquipSlot::Hand);
+	const TArray<TObjectPtr<UIoAItemData>>& Bar = Inv->GetHotbar();
+	for (int32 Index = 0; Index < Bar.Num(); ++Index)
+	{
+		const UIoAItemData* Item = Bar[Index];
+		const bool bSelected = Item && Item == InHand;
+		const int32 Count = Item ? Inv->CountItem(Item) + (bSelected ? 1 : 0) : 0;
+
+		UBorder* Cell = WidgetTree->ConstructWidget<UBorder>();
+		Cell->SetBrush(IoAUI::RoundedBrush(bSelected ? IoAUI::CellHover : IoAUI::PanelFill, bSelected ? IoAUI::Gold : IoAUI::GoldDim,
+			10.f, bSelected ? 2.5f : 1.2f));
+		Cell->SetPadding(FMargin(4.f));
+		UOverlay* Stack = WidgetTree->ConstructWidget<UOverlay>();
+		Cell->SetContent(Stack);
+
+		if (Item)
+		{
+			// A tool you no longer have stays filed in its slot, greyed out.
+			UOverlaySlot* IconSlot = Stack->AddChildToOverlay(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Item), 46.f,
+				Count > 0 ? FLinearColor::White : FLinearColor(1.f, 1.f, 1.f, 0.3f)));
+			IconSlot->SetHorizontalAlignment(HAlign_Center);
+			IconSlot->SetVerticalAlignment(VAlign_Center);
+			if (Count > 1)
+			{
+				UOverlaySlot* CountSlot = Stack->AddChildToOverlay(IoAUI::MakeText(WidgetTree, FText::AsNumber(Count), 12, true));
+				CountSlot->SetHorizontalAlignment(HAlign_Right);
+				CountSlot->SetVerticalAlignment(VAlign_Bottom);
+			}
+		}
+		UOverlaySlot* KeySlot = Stack->AddChildToOverlay(IoAUI::MakeText(WidgetTree, FText::AsNumber(Index + 1), 12, true,
+			bSelected ? IoAUI::Gold : IoAUI::TextDim));
+		KeySlot->SetHorizontalAlignment(HAlign_Left);
+		KeySlot->SetVerticalAlignment(VAlign_Top);
+
+		USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>();
+		Box->SetWidthOverride(64.f);
+		Box->SetHeightOverride(64.f);
+		Box->AddChild(Cell);
+		HotbarRow->AddChildToHorizontalBox(Box)->SetPadding(FMargin(3.f, 0.f));
 	}
 }

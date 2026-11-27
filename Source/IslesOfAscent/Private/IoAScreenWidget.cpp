@@ -55,3 +55,15 @@ void UIoAScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		Refresh();
 	}
 }
+
+void UIoAScreenWidget::OnHover(UButton* Button, TFunction<void()> Enter, TFunction<void()> Leave)
+{
+	UIoAPanelAction* EnterAction = NewObject<UIoAPanelAction>(this);
+	EnterAction->OnRun = MoveTemp(Enter);
+	UIoAPanelAction* LeaveAction = NewObject<UIoAPanelAction>(this);
+	LeaveAction->OnRun = MoveTemp(Leave);
+	Actions.Add(EnterAction);
+	Actions.Add(LeaveAction);
+	Button->OnHovered.AddDynamic(EnterAction, &UIoAPanelAction::Run);
+	Button->OnUnhovered.AddDynamic(LeaveAction, &UIoAPanelAction::Run);
+}

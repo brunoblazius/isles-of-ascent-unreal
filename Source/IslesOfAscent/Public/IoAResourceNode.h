@@ -2,10 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "IoAItemData.h"
 #include "IoAResourceNode.generated.h"
 
 class UIoAInventoryComponent;
-class UIoAItemData;
 class UStaticMeshComponent;
 
 /** Something in the world that gives items when interacted with (bush, stone, tree). Server authoritative. */
@@ -22,6 +22,9 @@ public:
 
 	bool IsDepleted() const { return bDepleted; }
 
+	/** Harvested with a tool in hand (mouse click) rather than bare hands (E). */
+	bool NeedsTool() const { return RequiredTool != nullptr; }
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Resource")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
@@ -30,6 +33,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = 1))
 	int32 YieldPerHarvest = 1;
+
+	/** Also given on every harvest (e.g. a bush drops twigs along with its fibre). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource")
+	TArray<FIoAItemStack> ExtraYields;
+
+	/** Tool that must be in the player's hand to harvest this (e.g. the axe for trees). None = bare hands. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource")
+	TObjectPtr<UIoAItemData> RequiredTool = nullptr;
+
+	/** Verb shown in the prompt: "Coletar", "Cortar", "Quebrar". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource")
+	FText ActionName = FText::FromString(TEXT("Coletar"));
 
 	/** Harvests before the node disappears. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Resource", meta = (ClampMin = 1))

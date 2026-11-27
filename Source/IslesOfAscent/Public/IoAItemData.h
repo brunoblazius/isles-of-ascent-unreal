@@ -4,7 +4,9 @@
 #include "Engine/DataAsset.h"
 #include "IoAItemData.generated.h"
 
+class UAnimMontage;
 class USkeletalMesh;
+class UStaticMesh;
 class UTexture2D;
 class UIoAItemData;
 
@@ -19,9 +21,11 @@ enum class EIoAEquipSlot : uint8
 	Head,
 	Hands,
 	Belt,
+	/** Held tool (axe, pickaxe). */
+	Hand,
 	Count UMETA(Hidden)
 };
-ENUM_RANGE_BY_FIRST_AND_LAST(EIoAEquipSlot, EIoAEquipSlot::Torso, EIoAEquipSlot::Belt);
+ENUM_RANGE_BY_FIRST_AND_LAST(EIoAEquipSlot, EIoAEquipSlot::Torso, EIoAEquipSlot::Hand);
 
 /** Tab an item is listed under in the crafting screen. */
 UENUM(BlueprintType)
@@ -83,6 +87,18 @@ public:
 	/** Hide the body's torso-core material section while worn (skin that would poke through). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equip", meta = (EditCondition = "EquipSlot != EIoAEquipSlot::None"))
 	bool bHidesTorsoSkin = false;
+
+	/** Mesh held in the right hand while a Hand-slot item is equipped. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	TObjectPtr<UStaticMesh> HeldMesh = nullptr;
+
+	/** Placement of HeldMesh relative to the hand bone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	FTransform HoldOffset;
+
+	/** Played when this tool is used on a resource that requires it (chop, mine). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	TObjectPtr<UAnimMontage> UseMontage = nullptr;
 
 	bool IsWearable() const { return EquipSlot != EIoAEquipSlot::None && EquipSlot != EIoAEquipSlot::Count; }
 };

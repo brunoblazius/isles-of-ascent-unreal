@@ -95,6 +95,8 @@ void UIoAInventoryWidget::BuildTree()
 	PreviewSlot->SetVerticalAlignment(VAlign_Center);
 	RightSlots = WidgetTree->ConstructWidget<UVerticalBox>();
 	GearRow->AddChildToHorizontalBox(RightSlots)->SetVerticalAlignment(VAlign_Center);
+	HandSlot = WidgetTree->ConstructWidget<UVerticalBox>();
+	GearBox->AddChildToVerticalBox(HandSlot)->SetHorizontalAlignment(HAlign_Center);
 }
 
 void UIoAInventoryWidget::Refresh()
@@ -106,8 +108,10 @@ void UIoAInventoryWidget::Refresh()
 	}
 	Actions.Reset();
 	BagGrid->ClearChildren();
+	HoveredItem = nullptr;
 	LeftSlots->ClearChildren();
 	RightSlots->ClearChildren();
+	HandSlot->ClearChildren();
 
 	const TArray<FIoAItemStack>& Items = Inv->GetItems();
 	for (int32 Index = 0; Index < Inv->MaxSlots; ++Index)
@@ -119,8 +123,11 @@ void UIoAInventoryWidget::Refresh()
 			UIoAItemData* Item = Items[Index].Item;
 			UButton* Button = IoAUI::MakeButton(WidgetTree);
 			Button->SetContent(Cell);
-			Button->SetToolTipText(FText::Format(FText::FromString(Item->IsWearable() ? TEXT("{0}\n{1}\n(clique para vestir)") : TEXT("{0}\n{1}")),
-				IoAUI::ItemName(Item), Item->Description));
+			const TCHAR* Hint = !Item->IsWearable() ? TEXT("{0}\n{1}")
+				: Item->EquipSlot == EIoAEquipSlot::Hand ? TEXT("{0}\n{1}\n(clique para equipar, 1-7 para a barra)") : TEXT("{0}\n{1}\n(clique para vestir)");
+			Button->SetToolTipText(FText::Format(FText::FromString(Hint), IoAUI::ItemName(Item), Item->Description));
+			TWeakObjectPtr<UIoAItemData> HoverItem = Item;
+			OnHover(Button, [this, HoverItem] { HoveredItem = HoverItem; }, [this, HoverItem] { if (HoveredItem == HoverItem) HoveredItem = nullptr; });
 			if (Item->IsWearable())
 			{
 				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
@@ -178,6 +185,7 @@ void UIoAInventoryWidget::Refresh()
 	AddSlot(RightSlots, EIoAEquipSlot::Torso);
 	AddSlot(RightSlots, EIoAEquipSlot::Belt);
 	AddSlot(RightSlots, EIoAEquipSlot::Feet);
+	AddSlot(HandSlot, EIoAEquipSlot::Hand);
 }
 
 void UIoAInventoryWidget::SetOpen(bool bInOpen)
@@ -228,9 +236,9 @@ void UIoAInventoryWidget::StartPreview()
 	PreviewCapture->CaptureSource = SCS_SceneColorHDR;
 	PreviewCapture->TextureTarget = PreviewTarget;
 	PreviewCapture->bCaptureEveryFrame = true;
-	TArray<USkeletalMeshComponent*> Meshes;
+	TArray<UMeshComponent*> Meshes;
 	Owner->GetComponents(Meshes);
-	for (USkeletalMeshComponent* Mesh : Meshes)
+	for (UMeshComponent* Mesh : Meshes)
 	{
 		if (!Mesh->bHiddenInGame && Mesh->IsVisible())
 		{

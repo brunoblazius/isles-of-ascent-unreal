@@ -6,8 +6,10 @@
 
 class UIoAInventoryComponent;
 class UIoAItemData;
+class UHorizontalBox;
 class UImage;
 class UTextBlock;
+class UTexture2D;
 class UWidget;
 
 /** Always-on HUD: "[E] Coletar X" prompt, "+N item" toast and the panel key hints. */
@@ -30,6 +32,14 @@ private:
 	UFUNCTION()
 	void ShowGain(UIoAItemData* Item, int32 Count);
 
+	UFUNCTION()
+	void ShowNotice(const FText& Message);
+
+	UFUNCTION()
+	void RefreshHotbar();
+
+	void ShowToast(const FText& Text, UTexture2D* Icon, const FLinearColor& Color);
+
 	void BuildTree();
 
 	TWeakObjectPtr<UIoAInventoryComponent> Inventory;
@@ -42,6 +52,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> PromptText;
 
+	/** "E" or "Clique", depending on how the resource in reach is harvested. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PromptKey;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> Toast;
 
@@ -53,4 +67,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> Hints;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> HotbarRow;
 };

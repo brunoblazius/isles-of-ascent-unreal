@@ -34,6 +34,10 @@ bool AIoAResourceNode::Harvest(UIoAInventoryComponent* Inventory)
 	{
 		return false;
 	}
+	for (const FIoAItemStack& Extra : ExtraYields)
+	{
+		Inventory->AddItem(Extra.Item, Extra.Count);
+	}
 
 	if (--HarvestsLeft <= 0)
 	{

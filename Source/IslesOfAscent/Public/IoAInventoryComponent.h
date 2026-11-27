@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "IoAHarvestManager.h"
 #include "IoAItemData.h"
 #include "IoAInventoryComponent.generated.h"
 
@@ -18,9 +19,11 @@ class UIoAScreenWidget;
 class UIoARecipeData;
 class UMaterialInterface;
 class USkeletalMeshComponent;
+class UStaticMeshComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIoAInventoryChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIoAItemGained, UIoAItemData*, Item, int32, Count);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIoANotice, const FText&, Message);
 
 /**
  * Player inventory + worn clothing. The server owns the state; clients call the Request* functions,
@@ -49,6 +52,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	UIoAItemData* GetEquipped(EIoAEquipSlot Slot) const;
 
+	static constexpr int32 HotbarSize = 7;
+
+	/** Quick-access bar (keys 1-7): references to items in the bag, null where empty. */
+	const TArray<TObjectPtr<UIoAItemData>>& GetHotbar() const { return Hotbar; }
+
+	/** Puts the slot's tool in the hand, or puts it away if it is already there (or the slot is empty). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void SelectHotbarSlot(int32 Index);
+
+	/** Assigns Item to a hotbar slot (null clears it). An item sits in one slot at most. */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestSetHotbarSlot(int32 Index, UIoAItemData* Item);
+
 	/** Server only. Adds as many as fit; returns how many were added. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Inventory")
 	int32 AddItem(UIoAItemData* Item, int32 Count);
@@ -57,9 +73,13 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Inventory")
 	bool RemoveItem(UIoAItemData* Item, int32 Count);
 
-	/** Harvests the nearest resource in reach. Returns true if one was in reach (checked locally). */
+	/** Harvests the nearest bare-hand resource in reach (E). Returns true if one was in reach (checked locally). */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool RequestInteract();
+
+	/** Swings the tool in hand (mouse click); harvests the nearest tool resource in reach. */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool RequestUseTool();
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void RequestCraft(UIoARecipeData* Recipe);
@@ -70,9 +90,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void RequestUnequip(EIoAEquipSlot Slot);
 
-	/** Nearest harvestable node within InteractRange of the owner, or null. */
-	UFUNCTION(BlueprintPure, Category = "Inventory")
-	AIoAResourceNode* FindResourceInReach() const;
+	/** Nearest thing in reach (placed resource or scattered tree/rock/bush) harvested with a tool, or by hand. */
+	bool FindTarget(bool bNeedsTool, FIoAHarvestTarget& Out) const;
+
+	/** Nearest thing in reach of either kind (for the HUD prompt). */
+	bool FindAnyTarget(FIoAHarvestTarget& Out) const;
+
+	bool IsAnyScreenOpen() const;
 
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FIoAInventoryChanged OnInventoryChanged;
@@ -80,6 +104,13 @@ public:
 	/** Fires on the owning client when a harvest or craft adds items. */
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FIoAItemGained OnItemGained;
+
+	/** Fires on the owning client when an action is refused (e.g. missing tool). */
+	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	FIoANotice OnNotice;
+
+	/** True if the hand holds what Target requires (or it needs nothing). */
+	bool HasToolFor(const FIoAHarvestTarget& Target) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory", meta = (ClampMin = 1))
 	int32 MaxSlots = 16;
@@ -103,6 +134,27 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> CraftingAction = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> UseToolAction = nullptr;
+
+	/** Keys 1-7, in order. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TArray<TObjectPtr<UInputAction>> HotbarActions;
+
+	/** Minimum seconds between tool swings (server enforced). */
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float ToolUseCooldown = 0.9f;
+
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float GatherCooldown = 0.6f;
+
+	/** Seconds from the start of the swing to the hit, when the items are given. */
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float ToolImpactDelay = 0.45f;
+
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float GatherImpactDelay = 0.3f;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TSubclassOf<UIoAHudWidget> HudClass;
@@ -132,6 +184,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Clothing")
 	TObjectPtr<UMaterialInterface> HiddenMaterial = nullptr;
 
+	/** Body bone the held tool is attached to. */
+	UPROPERTY(EditAnywhere, Category = "Clothing")
+	FName HandBoneName = TEXT("hand_r");
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -145,12 +201,33 @@ private:
 	void SetupLocalPlayer();
 	void TeardownLocalPlayer();
 	void OnInteractPressed();
+	void OnUseToolPressed();
+	void OnHotbarPressed(int32 Index);
+	void FaceLocation(const FVector& Location) const;
+	AIoAResourceNode* FindNodeInReach(bool bNeedsTool) const;
+	bool HarvestTarget(const FIoAHarvestTarget& Target);
+	void HarvestOnImpact(const FIoAHarvestTarget& Target, float Delay);
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void Multicast_PlayHarvest();
+	void Multicast_PlayHarvest(UAnimMontage* Montage);
+
+	UFUNCTION(Client, Reliable)
+	void Client_Notice(const FText& Message);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Interact();
+
+	UFUNCTION(Server, Reliable)
+	void Server_UseTool();
+
+	UFUNCTION(Server, Reliable)
+	void Server_SetHotbarSlot(int32 Index, UIoAItemData* Item);
+
+	UFUNCTION()
+	void OnRep_Hotbar();
+
+	/** Server: drops a newly gained tool into the first empty hotbar slot. */
+	void AutoAssignHotbar(UIoAItemData* Item);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Craft(UIoARecipeData* Recipe);
@@ -179,6 +256,9 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Items)
 	TArray<FIoAItemStack> Items;
 
+	UPROPERTY(ReplicatedUsing = OnRep_Hotbar)
+	TArray<TObjectPtr<UIoAItemData>> Hotbar;
+
 	/** Indexed by EIoAEquipSlot. */
 	UPROPERTY(ReplicatedUsing = OnRep_Equipped)
 	TArray<TObjectPtr<UIoAItemData>> Equipped;
@@ -187,6 +267,11 @@ private:
 	TObjectPtr<UMaterialInterface> TorsoSkinMaterial = nullptr;
 
 	TSet<FName> AppliedMorphs;
+
+	float LastActionTime = -1000.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> HeldComponent = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> LocalInput = nullptr;

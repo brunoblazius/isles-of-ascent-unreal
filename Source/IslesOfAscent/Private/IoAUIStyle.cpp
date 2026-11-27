@@ -147,6 +147,7 @@ namespace IoAUI
 		case EIoAEquipSlot::Head: return FText::FromString(TEXT("Cabeça"));
 		case EIoAEquipSlot::Hands: return FText::FromString(TEXT("Luvas"));
 		case EIoAEquipSlot::Belt: return FText::FromString(TEXT("Cinto"));
+		case EIoAEquipSlot::Hand: return FText::FromString(TEXT("Mão"));
 		default: return FText::GetEmpty();
 		}
 	}
@@ -161,6 +162,7 @@ namespace IoAUI
 		case EIoAEquipSlot::Head: return TEXT("Cabeca");
 		case EIoAEquipSlot::Hands: return TEXT("Luvas");
 		case EIoAEquipSlot::Belt: return TEXT("Cinto");
+		case EIoAEquipSlot::Hand: return TEXT("Ferramentas");
 		default: return FString();
 		}
 	}

@@ -5,6 +5,7 @@
 #include "IoAInventoryWidget.generated.h"
 
 class UImage;
+class UIoAItemData;
 class UMaterialInstanceDynamic;
 class USceneCaptureComponent2D;
 class UTextBlock;
@@ -21,6 +22,9 @@ class ISLESOFASCENT_API UIoAInventoryWidget : public UIoAScreenWidget
 public:
 	virtual void SetOpen(bool bInOpen) override;
 
+	/** Bag item under the mouse, so number keys can file it into the hotbar. */
+	UIoAItemData* GetHoveredItem() const { return HoveredItem.Get(); }
+
 protected:
 	virtual void BuildTree() override;
 	virtual void Refresh() override;
@@ -29,6 +33,8 @@ protected:
 private:
 	void StartPreview();
 	void StopPreview();
+
+	TWeakObjectPtr<UIoAItemData> HoveredItem;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUniformGridPanel> BagGrid;
@@ -41,6 +47,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> RightSlots;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> HandSlot;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> Preview;

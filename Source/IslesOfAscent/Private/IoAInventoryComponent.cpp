@@ -1,6 +1,7 @@
 #include "IoAInventoryComponent.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -8,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "IoACraftingWidget.h"
 #include "IoAHudWidget.h"
+#include "IoAHarvestManager.h"
 #include "IoAInventoryWidget.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
@@ -19,6 +21,7 @@ UIoAInventoryComponent::UIoAInventoryComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(true);
 
+	Hotbar.SetNum(HotbarSize);
 	Equipped.SetNum(static_cast<int32>(EIoAEquipSlot::Count));
 	GearComponentNames.Add(EIoAEquipSlot::Torso, TEXT("Gear_Torso"));
 	GearComponentNames.Add(EIoAEquipSlot::Legs, TEXT("Gear_Legs"));
@@ -35,6 +38,7 @@ void UIoAInventoryComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	Equipped.SetNum(static_cast<int32>(EIoAEquipSlot::Count));
+	Hotbar.SetNum(HotbarSize);
 	if (USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName))
 	{
 		TorsoSkinMaterial = Body->GetMaterial(TorsoSkinMaterialIndex);
@@ -75,6 +79,17 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 	if (InteractAction)
 	{
 		LocalInput->BindAction(InteractAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::OnInteractPressed);
+	}
+	if (UseToolAction)
+	{
+		LocalInput->BindAction(UseToolAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::OnUseToolPressed);
+	}
+	for (int32 Index = 0; Index < HotbarActions.Num() && Index < HotbarSize; ++Index)
+	{
+		if (HotbarActions[Index])
+		{
+			LocalInput->BindAction(HotbarActions[Index], ETriggerEvent::Started, this, &UIoAInventoryComponent::OnHotbarPressed, Index);
+		}
 	}
 	if (InventoryAction)
 	{
@@ -137,6 +152,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 	RequestInteract();
 }
 
+void UIoAInventoryComponent::OnUseToolPressed()
+{
+	RequestUseTool();
+}
+
 void UIoAInventoryComponent::ToggleInventoryScreen()
 {
 	ToggleScreen(InventoryScreen);
@@ -185,12 +205,23 @@ void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 	}
 }
 
-void UIoAInventoryComponent::Multicast_PlayHarvest_Implementation()
+void UIoAInventoryComponent::Multicast_PlayHarvest_Implementation(UAnimMontage* Montage)
 {
-	if (ACharacter* Character = Cast<ACharacter>(GetOwner()); Character && HarvestMontage)
+	if (ACharacter* Character = Cast<ACharacter>(GetOwner()); Character && Montage)
 	{
-		Character->PlayAnimMontage(HarvestMontage);
+		Character->PlayAnimMontage(Montage);
 	}
+}
+
+void UIoAInventoryComponent::Client_Notice_Implementation(const FText& Message)
+{
+	OnNotice.Broadcast(Message);
+}
+
+bool UIoAInventoryComponent::HasToolFor(const FIoAHarvestTarget& Target) const
+{
+	const UIoAItemData* Needed = Target.RequiredTool();
+	return !Needed || GetEquipped(EIoAEquipSlot::Hand) == Needed;
 }
 
 void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -199,6 +230,7 @@ void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	// Only the owner needs the bag; everyone needs to see the clothes.
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Items, COND_OwnerOnly);
 	DOREPLIFETIME(UIoAInventoryComponent, Equipped);
+	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Hotbar, COND_OwnerOnly);
 }
 
 int32 UIoAInventoryComponent::CountItem(const UIoAItemData* Item) const
@@ -276,6 +308,7 @@ int32 UIoAInventoryComponent::AddItem(UIoAItemData* Item, int32 Count)
 	if (ToAdd > 0)
 	{
 		OnRep_Items();
+		AutoAssignHotbar(Item);
 		Client_ItemGained(Item, ToAdd);
 	}
 	return ToAdd;
@@ -306,7 +339,7 @@ bool UIoAInventoryComponent::RemoveItem(UIoAItemData* Item, int32 Count)
 	return true;
 }
 
-AIoAResourceNode* UIoAInventoryComponent::FindResourceInReach() const
+AIoAResourceNode* UIoAInventoryComponent::FindNodeInReach(bool bNeedsTool) const
 {
 	const AActor* Owner = GetOwner();
 	TArray<FOverlapResult> Overlaps;
@@ -319,7 +352,7 @@ AIoAResourceNode* UIoAInventoryComponent::FindResourceInReach() const
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AIoAResourceNode* Node = Cast<AIoAResourceNode>(Overlap.GetActor());
-		if (!Node || Node->IsDepleted())
+		if (!Node || Node->IsDepleted() || Node->NeedsTool() != bNeedsTool)
 		{
 			continue;
 		}
@@ -333,14 +366,84 @@ AIoAResourceNode* UIoAInventoryComponent::FindResourceInReach() const
 	return Best;
 }
 
-bool UIoAInventoryComponent::RequestInteract()
+bool UIoAInventoryComponent::FindTarget(bool bNeedsTool, FIoAHarvestTarget& Out) const
 {
-	if (!FindResourceInReach())
+	const FVector Here = GetOwner()->GetActorLocation();
+	FIoAHarvestTarget Instance;
+	const AIoAHarvestManager* Manager = AIoAHarvestManager::Get(this);
+	const bool bInstance = Manager && Manager->FindInstance(Here, InteractRange, bNeedsTool, Instance);
+	AIoAResourceNode* Node = FindNodeInReach(bNeedsTool);
+
+	if (Node && (!bInstance || FVector::Dist2D(Node->GetActorLocation(), Here) <= FVector::Dist2D(Instance.Location, Here)))
+	{
+		Out = FIoAHarvestTarget();
+		Out.Node = Node;
+		Out.Location = Node->GetActorLocation();
+		return true;
+	}
+	if (bInstance)
+	{
+		Out = Instance;
+		return true;
+	}
+	return false;
+}
+
+bool UIoAInventoryComponent::FindAnyTarget(FIoAHarvestTarget& Out) const
+{
+	FIoAHarvestTarget ByHand, WithTool;
+	const bool bHand = FindTarget(false, ByHand);
+	const bool bTool = FindTarget(true, WithTool);
+	if (!bHand && !bTool)
 	{
 		return false;
 	}
+	const FVector Here = GetOwner()->GetActorLocation();
+	Out = (bHand && (!bTool || FVector::Dist2D(ByHand.Location, Here) <= FVector::Dist2D(WithTool.Location, Here))) ? ByHand : WithTool;
+	return true;
+}
+
+bool UIoAInventoryComponent::RequestInteract()
+{
+	FIoAHarvestTarget Target;
+	if (IsAnyScreenOpen() || !FindTarget(false, Target))
+	{
+		return false;
+	}
+	// Turn locally too: the owning client drives its own pawn's rotation.
+	FaceLocation(Target.Location);
 	Server_Interact();
 	return true;
+}
+
+bool UIoAInventoryComponent::RequestUseTool()
+{
+	if (!GetEquipped(EIoAEquipSlot::Hand) || IsAnyScreenOpen())
+	{
+		return false;
+	}
+	FIoAHarvestTarget Target;
+	if (FindTarget(true, Target))
+	{
+		FaceLocation(Target.Location);
+	}
+	Server_UseTool();
+	return true;
+}
+
+bool UIoAInventoryComponent::IsAnyScreenOpen() const
+{
+	return (InventoryScreen && InventoryScreen->IsOpen()) || (CraftingScreen && CraftingScreen->IsOpen());
+}
+
+void UIoAInventoryComponent::FaceLocation(const FVector& Location) const
+{
+	FVector ToTarget = Location - GetOwner()->GetActorLocation();
+	ToTarget.Z = 0.f;
+	if (!ToTarget.IsNearlyZero())
+	{
+		GetOwner()->SetActorRotation(ToTarget.Rotation());
+	}
 }
 
 void UIoAInventoryComponent::RequestCraft(UIoARecipeData* Recipe)
@@ -358,13 +461,64 @@ void UIoAInventoryComponent::RequestUnequip(EIoAEquipSlot Slot)
 	Server_Unequip(Slot);
 }
 
+bool UIoAInventoryComponent::HarvestTarget(const FIoAHarvestTarget& Target)
+{
+	if (AIoAResourceNode* Node = Target.Node.Get())
+	{
+		return Node->Harvest(this);
+	}
+	AIoAHarvestManager* Manager = AIoAHarvestManager::Get(this);
+	return Manager && Target.Component.IsValid()
+		&& Manager->HitInstance(Target.Component.Get(), Target.Index, this, GetOwner()->GetActorLocation());
+}
+
+void UIoAInventoryComponent::HarvestOnImpact(const FIoAHarvestTarget& Target, float Delay)
+{
+	// The items land when the swing connects, not when the button is pressed.
+	FTimerHandle Timer;
+	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, Target] { HarvestTarget(Target); }),
+		FMath::Max(Delay, 0.01f), false);
+}
+
 void UIoAInventoryComponent::Server_Interact_Implementation()
 {
-	AIoAResourceNode* Node = FindResourceInReach();
-	if (Node && Node->Harvest(this))
+	const float Now = GetWorld()->GetTimeSeconds();
+	FIoAHarvestTarget Target;
+	if (Now - LastActionTime < GatherCooldown || !FindTarget(false, Target))
 	{
-		Multicast_PlayHarvest();
+		return;
 	}
+	LastActionTime = Now;
+	FaceLocation(Target.Location);
+	Multicast_PlayHarvest(HarvestMontage);
+	HarvestOnImpact(Target, GatherImpactDelay);
+}
+
+void UIoAInventoryComponent::Server_UseTool_Implementation()
+{
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!Tool || Now - LastActionTime < ToolUseCooldown)
+	{
+		return;
+	}
+	LastActionTime = Now;
+
+	// Always swing; only a target that wants this tool gives anything.
+	FIoAHarvestTarget Target;
+	if (FindTarget(true, Target))
+	{
+		FaceLocation(Target.Location);
+		if (HasToolFor(Target))
+		{
+			HarvestOnImpact(Target, ToolImpactDelay);
+		}
+		else
+		{
+			Client_Notice(FText::Format(FText::FromString(TEXT("Precisa de {0} na mão")), Target.RequiredTool()->DisplayName));
+		}
+	}
+	Multicast_PlayHarvest(Tool->UseMontage ? Tool->UseMontage.Get() : HarvestMontage.Get());
 }
 
 void UIoAInventoryComponent::Server_Craft_Implementation(UIoARecipeData* Recipe)
@@ -471,6 +625,23 @@ void UIoAInventoryComponent::ApplyClothing()
 	{
 		return;
 	}
+
+	// Held tool: a static mesh riding on the hand bone, created the first time one is equipped.
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	if (Tool && Tool->HeldMesh && !HeldComponent)
+	{
+		HeldComponent = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("HeldTool"));
+		HeldComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		HeldComponent->SetupAttachment(Body, HandBoneName);
+		HeldComponent->RegisterComponent();
+	}
+	if (HeldComponent)
+	{
+		HeldComponent->SetStaticMesh(Tool ? Tool->HeldMesh.Get() : nullptr);
+		HeldComponent->SetRelativeTransform(Tool ? Tool->HoldOffset : FTransform::Identity);
+		HeldComponent->SetVisibility(Tool != nullptr);
+	}
+
 	for (const FName& Morph : AppliedMorphs.Difference(Morphs))
 	{
 		Body->SetMorphTarget(Morph, 0.f);
@@ -485,4 +656,86 @@ void UIoAInventoryComponent::ApplyClothing()
 	{
 		Body->SetMaterial(TorsoSkinMaterialIndex, bHideTorso ? HiddenMaterial.Get() : TorsoSkinMaterial.Get());
 	}
+}
+
+void UIoAInventoryComponent::OnHotbarPressed(int32 Index)
+{
+	// With the inventory open, the number key files the hovered item into that slot instead.
+	if (InventoryScreen && InventoryScreen->IsOpen())
+	{
+		if (UIoAItemData* Hovered = InventoryScreen->GetHoveredItem())
+		{
+			RequestSetHotbarSlot(Index, Hovered);
+		}
+		return;
+	}
+	if (!IsAnyScreenOpen())
+	{
+		SelectHotbarSlot(Index);
+	}
+}
+
+void UIoAInventoryComponent::SelectHotbarSlot(int32 Index)
+{
+	if (!Hotbar.IsValidIndex(Index))
+	{
+		return;
+	}
+	UIoAItemData* Item = Hotbar[Index];
+	UIoAItemData* InHand = GetEquipped(EIoAEquipSlot::Hand);
+	if (!Item || Item == InHand)
+	{
+		if (InHand)
+		{
+			RequestUnequip(EIoAEquipSlot::Hand);
+		}
+		return;
+	}
+	if (Item->EquipSlot == EIoAEquipSlot::Hand && CountItem(Item) > 0)
+	{
+		RequestEquip(Item);
+	}
+}
+
+void UIoAInventoryComponent::RequestSetHotbarSlot(int32 Index, UIoAItemData* Item)
+{
+	Server_SetHotbarSlot(Index, Item);
+}
+
+void UIoAInventoryComponent::Server_SetHotbarSlot_Implementation(int32 Index, UIoAItemData* Item)
+{
+	if (!Hotbar.IsValidIndex(Index) || (Item && Item->EquipSlot != EIoAEquipSlot::Hand))
+	{
+		return;
+	}
+	if (Item)
+	{
+		const int32 Previous = Hotbar.IndexOfByKey(Item);
+		if (Previous != INDEX_NONE)
+		{
+			// Moving onto an occupied slot swaps the two.
+			Hotbar[Previous] = Hotbar[Index];
+		}
+	}
+	Hotbar[Index] = Item;
+	OnRep_Hotbar();
+}
+
+void UIoAInventoryComponent::AutoAssignHotbar(UIoAItemData* Item)
+{
+	if (!Item || Item->EquipSlot != EIoAEquipSlot::Hand || Hotbar.Contains(Item))
+	{
+		return;
+	}
+	const int32 Free = Hotbar.IndexOfByKey(nullptr);
+	if (Free != INDEX_NONE)
+	{
+		Hotbar[Free] = Item;
+		OnRep_Hotbar();
+	}
+}
+
+void UIoAInventoryComponent::OnRep_Hotbar()
+{
+	OnInventoryChanged.Broadcast();
 }
