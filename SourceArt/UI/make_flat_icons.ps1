@@ -105,4 +105,29 @@ New-Glyph 'Materiais' { param($g, $b)
     Poly $g $b @(30,62, 38,44, 62,44, 70,62)
 }
 
+New-Glyph 'Cadeado' { param($g, $b)
+    $pen = New-Object Drawing.Pen $Ink, 9
+    $g.DrawArc($pen, 30, 10, 40, 44, 180, 180)
+    $g.DrawLine($pen, 30, 32, 30, 46)
+    $g.DrawLine($pen, 70, 32, 70, 46)
+    RoundRect $g $b 20 44 60 46 8
+    Clear-Glyph $g { param($c) $g.FillEllipse($c, 45, 56, 10, 10); $g.FillRectangle($c, 48, 62, 4, 14) }
+}
+
+New-Glyph 'Check' { param($g, $b)
+    $pen = New-Object Drawing.Pen $Ink, 13
+    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+    $g.DrawLines($pen, [Drawing.PointF[]]@((New-Object Drawing.PointF 18, 52), (New-Object Drawing.PointF 40, 74), (New-Object Drawing.PointF 82, 28)))
+}
+
+New-Glyph 'Conhecimento' { param($g, $b)
+    # open book
+    Poly $g $b @(8,24, 46,30, 48,86, 8,80)
+    Poly $g $b @(92,24, 54,30, 52,86, 92,80)
+    Clear-Glyph $g { param($c)
+        $pen = New-Object Drawing.Pen ([Drawing.Color]::Transparent), 3
+        foreach ($y in 42, 54, 66) { $g.DrawLine($pen, 16, $y, 40, ($y + 3)); $g.DrawLine($pen, 84, $y, 60, ($y + 3)) }
+    }
+}
+
 Get-ChildItem $Out | Select-Object -ExpandProperty Name

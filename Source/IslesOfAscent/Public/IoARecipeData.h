@@ -5,7 +5,7 @@
 #include "IoAItemData.h"
 #include "IoARecipeData.generated.h"
 
-/** Turns a set of ingredients into a result item. One asset per recipe. */
+/** Turns a set of ingredients into a result item. One asset per recipe; its place in the tech tree lives here too. */
 UCLASS(BlueprintType)
 class ISLESOFASCENT_API UIoARecipeData : public UPrimaryDataAsset
 {
@@ -20,4 +20,27 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe", meta = (ClampMin = 1))
 	int32 ResultCount = 1;
+
+	/** Crafting station that must be nearby (e.g. "Bancada"). None = crafted anywhere from the B screen. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe")
+	FName RequiredStation;
+
+	/** Tech tree tier: 1 Pedra e Pano, 2 Couro, 3 Fibra e Osso, 4 Metal Recuperado. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree", meta = (ClampMin = 1))
+	int32 Tier = 1;
+
+	/** Row of the tree it is drawn in (Ferramentas, Vestuário, Materiais). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree")
+	EIoAItemCategory TreeSection = EIoAItemCategory::Tool;
+
+	/** Recipes that must be unlocked first. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree")
+	TArray<TObjectPtr<UIoARecipeData>> Prerequisites;
+
+	/** Knowledge points spent to unlock it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree", meta = (ClampMin = 0))
+	int32 KnowledgeCost = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree")
+	bool bStartsUnlocked = false;
 };

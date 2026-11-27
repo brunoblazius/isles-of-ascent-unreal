@@ -15,6 +15,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "IoACraftingStation.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
 #include "IoAUIStyle.h"
@@ -89,7 +90,7 @@ TArray<UIoARecipeData*> UIoACraftingWidget::VisibleRecipes() const
 	TArray<UIoARecipeData*> Out;
 	if (const UIoAInventoryComponent* Inv = Inventory.Get())
 	{
-		for (UIoARecipeData* Recipe : Inv->KnownRecipes)
+		for (UIoARecipeData* Recipe : Inv->GetCraftableRecipes())
 		{
 			if (Recipe && Recipe->Result && (!Category.IsSet() || Recipe->Result->ItemCategory == Category.GetValue()))
 			{
@@ -211,8 +212,11 @@ void UIoACraftingWidget::BuildDetail(UIoARecipeData* Recipe)
 	UVerticalBoxSlot* CraftSlot = Detail->AddChildToVerticalBox(Craft);
 	CraftSlot->SetPadding(FMargin(40.f, 18.f, 40.f, 4.f));
 
-	UTextBlock* Status = IoAUI::MakeText(WidgetTree, FText::FromString(bCan ? TEXT("Pronto para fabricar") : TEXT("Faltam materiais")), 15, false,
-		bCan ? IoAUI::Gold : IoAUI::TextDim);
+	const bool bAtStation = Inv->IsNearStation(Recipe->RequiredStation);
+	const FText StatusText = bCan ? FText::FromString(TEXT("Pronto para fabricar"))
+		: !bAtStation ? FText::Format(FText::FromString(TEXT("Requer {0} por perto")), AIoACraftingStation::NameOf(this, Recipe->RequiredStation))
+		: FText::FromString(TEXT("Faltam materiais"));
+	UTextBlock* Status = IoAUI::MakeText(WidgetTree, StatusText, 15, false, bCan ? IoAUI::Gold : IoAUI::TextDim);
 	Status->SetFont(FCoreStyle::GetDefaultFontStyle("Italic", 15));
 	Detail->AddChildToVerticalBox(Status)->SetHorizontalAlignment(HAlign_Center);
 }

@@ -80,6 +80,8 @@ void UIoAHudWidget::BuildTree()
 	HintRow->AddChildToHorizontalBox(IoAUI::MakeKeyHint(WidgetTree, FText::FromString(TEXT("TAB")), FText::FromString(TEXT("Inventário"))));
 	HintRow->AddChildToHorizontalBox(IoAUI::MakeKeyHint(WidgetTree, FText::FromString(TEXT("B")), FText::FromString(TEXT("Fabricação"))))
 		->SetPadding(FMargin(24.f, 0.f, 0.f, 0.f));
+	HintRow->AddChildToHorizontalBox(IoAUI::MakeKeyHint(WidgetTree, FText::FromString(TEXT("K")), FText::FromString(TEXT("Evolução"))))
+		->SetPadding(FMargin(24.f, 0.f, 0.f, 0.f));
 	HintRow->SetRenderOpacity(0.8f);
 	Hints = HintRow;
 	Place(Hints, FVector2D(0.f, 1.f), FVector2D(28.f, -24.f));

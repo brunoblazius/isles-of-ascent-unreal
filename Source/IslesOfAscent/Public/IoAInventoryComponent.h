@@ -13,6 +13,8 @@ class UAnimMontage;
 class UEnhancedInputComponent;
 class UInputAction;
 class UIoACraftingWidget;
+class UIoATechTree;
+class UIoATechTreeWidget;
 class UIoAHudWidget;
 class UIoAInventoryWidget;
 class UIoAScreenWidget;
@@ -46,8 +48,37 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 CountItem(const UIoAItemData* Item) const;
 
+	/** Unlocked, ingredients in the bag and the required station nearby. */
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool CanCraft(const UIoARecipeData* Recipe) const;
+
+	/** Unlocked recipes, in tech tree order (the B screen lists these). */
+	TArray<UIoARecipeData*> GetCraftableRecipes() const;
+
+	bool IsNearStation(FName StationId) const;
+
+	UFUNCTION(BlueprintPure, Category = "Tech Tree")
+	int32 GetKnowledgePoints() const { return KnowledgePoints; }
+
+	UFUNCTION(BlueprintPure, Category = "Tech Tree")
+	bool IsRecipeUnlocked(const UIoARecipeData* Recipe) const;
+
+	UFUNCTION(BlueprintPure, Category = "Tech Tree")
+	bool IsTierUnlocked(int32 Tier) const;
+
+	/** Whether Recipe can be unlocked now; if not, WhyNot says what is missing. */
+	bool CanUnlock(const UIoARecipeData* Recipe, FText* WhyNot = nullptr) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Tech Tree")
+	void RequestUnlock(UIoARecipeData* Recipe);
+
+	/** Server only. Opens a tier (story events, discoveries, building its station). */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Tech Tree")
+	void UnlockTier(int32 Tier);
+
+	/** Server only. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Tech Tree")
+	void AddKnowledge(int32 Points);
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	UIoAItemData* GetEquipped(EIoAEquipSlot Slot) const;
@@ -118,9 +149,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory")
 	float InteractRange = 250.f;
 
-	/** Recipes this player can craft. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory")
-	TArray<TObjectPtr<UIoARecipeData>> KnownRecipes;
+	/** Every learnable recipe; what starts unlocked comes from its flags. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree")
+	TObjectPtr<UIoATechTree> TechTree = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Tech Tree")
+	int32 PointsPerHarvest = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Tech Tree")
+	int32 PointsPerCraft = 1;
 
 	/** Played on the owner character's main mesh by everyone when a harvest succeeds. */
 	UPROPERTY(EditAnywhere, Category = "Inventory")
@@ -134,6 +171,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> CraftingAction = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> TechTreeAction = nullptr;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> UseToolAction = nullptr;
@@ -165,12 +205,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TSubclassOf<UIoACraftingWidget> CraftingScreenClass;
 
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSubclassOf<UIoATechTreeWidget> TechTreeScreenClass;
+
 	/** Opens the inventory screen, or closes it if open. Only one screen is open at a time. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ToggleInventoryScreen();
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ToggleCraftingScreen();
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ToggleTechTreeScreen();
 
 	UPROPERTY(EditAnywhere, Category = "Clothing")
 	FName BodyComponentName = TEXT("StylizedMesh");
@@ -223,6 +269,14 @@ private:
 	UFUNCTION(Server, Reliable)
 	void Server_SetHotbarSlot(int32 Index, UIoAItemData* Item);
 
+	UFUNCTION(Server, Reliable)
+	void Server_Unlock(UIoARecipeData* Recipe);
+
+	UFUNCTION()
+	void OnRep_Progress();
+
+	void InitProgress();
+
 	UFUNCTION()
 	void OnRep_Hotbar();
 
@@ -259,6 +313,15 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Hotbar)
 	TArray<TObjectPtr<UIoAItemData>> Hotbar;
 
+	UPROPERTY(ReplicatedUsing = OnRep_Progress)
+	int32 KnowledgePoints = 0;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Progress)
+	TArray<TObjectPtr<UIoARecipeData>> UnlockedRecipes;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Progress)
+	TArray<int32> UnlockedTiers;
+
 	/** Indexed by EIoAEquipSlot. */
 	UPROPERTY(ReplicatedUsing = OnRep_Equipped)
 	TArray<TObjectPtr<UIoAItemData>> Equipped;
@@ -286,4 +349,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UIoACraftingWidget> CraftingScreen = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UIoATechTreeWidget> TechTreeScreen = nullptr;
 };

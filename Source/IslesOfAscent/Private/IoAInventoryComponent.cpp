@@ -11,6 +11,9 @@
 #include "IoAHudWidget.h"
 #include "IoAHarvestManager.h"
 #include "IoAInventoryWidget.h"
+#include "IoACraftingStation.h"
+#include "IoATechTree.h"
+#include "IoATechTreeWidget.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
 #include "Materials/MaterialInterface.h"
@@ -32,6 +35,7 @@ UIoAInventoryComponent::UIoAInventoryComponent()
 	HudClass = UIoAHudWidget::StaticClass();
 	InventoryScreenClass = UIoAInventoryWidget::StaticClass();
 	CraftingScreenClass = UIoACraftingWidget::StaticClass();
+	TechTreeScreenClass = UIoATechTreeWidget::StaticClass();
 }
 
 void UIoAInventoryComponent::BeginPlay()
@@ -44,6 +48,10 @@ void UIoAInventoryComponent::BeginPlay()
 		TorsoSkinMaterial = Body->GetMaterial(TorsoSkinMaterialIndex);
 	}
 	ApplyClothing();
+	if (GetOwner()->HasAuthority())
+	{
+		InitProgress();
+	}
 
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
@@ -95,6 +103,10 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 	{
 		LocalInput->BindAction(InventoryAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::ToggleInventoryScreen);
 	}
+	if (TechTreeAction)
+	{
+		LocalInput->BindAction(TechTreeAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::ToggleTechTreeScreen);
+	}
 	if (CraftingAction)
 	{
 		LocalInput->BindAction(CraftingAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::ToggleCraftingScreen);
@@ -112,6 +124,12 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 		InventoryScreen = CreateWidget<UIoAInventoryWidget>(PC, InventoryScreenClass);
 		InventoryScreen->Init(this);
 		InventoryScreen->AddToViewport(20);
+	}
+	if (TechTreeScreenClass)
+	{
+		TechTreeScreen = CreateWidget<UIoATechTreeWidget>(PC, TechTreeScreenClass);
+		TechTreeScreen->Init(this);
+		TechTreeScreen->AddToViewport(20);
 	}
 	if (CraftingScreenClass)
 	{
@@ -135,7 +153,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 		LocalInput->DestroyComponent();
 		LocalInput = nullptr;
 	}
-	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen})
+	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen})
 	{
 		if (Screen)
 		{
@@ -145,6 +163,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 	Hud = nullptr;
 	InventoryScreen = nullptr;
 	CraftingScreen = nullptr;
+	TechTreeScreen = nullptr;
 }
 
 void UIoAInventoryComponent::OnInteractPressed()
@@ -167,6 +186,11 @@ void UIoAInventoryComponent::ToggleCraftingScreen()
 	ToggleScreen(CraftingScreen);
 }
 
+void UIoAInventoryComponent::ToggleTechTreeScreen()
+{
+	ToggleScreen(TechTreeScreen);
+}
+
 void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 {
 	if (!Screen)
@@ -174,7 +198,7 @@ void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 		return;
 	}
 	const bool bOpen = !Screen->IsOpen();
-	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen})
+	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen, TechTreeScreen})
 	{
 		if (Other && Other != Screen && Other->IsOpen())
 		{
@@ -231,6 +255,9 @@ void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Items, COND_OwnerOnly);
 	DOREPLIFETIME(UIoAInventoryComponent, Equipped);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Hotbar, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, KnowledgePoints, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, UnlockedRecipes, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, UnlockedTiers, COND_OwnerOnly);
 }
 
 int32 UIoAInventoryComponent::CountItem(const UIoAItemData* Item) const
@@ -248,7 +275,7 @@ int32 UIoAInventoryComponent::CountItem(const UIoAItemData* Item) const
 
 bool UIoAInventoryComponent::CanCraft(const UIoARecipeData* Recipe) const
 {
-	if (!Recipe || !Recipe->Result)
+	if (!Recipe || !Recipe->Result || !IsRecipeUnlocked(Recipe) || !IsNearStation(Recipe->RequiredStation))
 	{
 		return false;
 	}
@@ -433,7 +460,7 @@ bool UIoAInventoryComponent::RequestUseTool()
 
 bool UIoAInventoryComponent::IsAnyScreenOpen() const
 {
-	return (InventoryScreen && InventoryScreen->IsOpen()) || (CraftingScreen && CraftingScreen->IsOpen());
+	return (InventoryScreen && InventoryScreen->IsOpen()) || (CraftingScreen && CraftingScreen->IsOpen()) || (TechTreeScreen && TechTreeScreen->IsOpen());
 }
 
 void UIoAInventoryComponent::FaceLocation(const FVector& Location) const
@@ -463,13 +490,20 @@ void UIoAInventoryComponent::RequestUnequip(EIoAEquipSlot Slot)
 
 bool UIoAInventoryComponent::HarvestTarget(const FIoAHarvestTarget& Target)
 {
+	bool bHarvested = false;
 	if (AIoAResourceNode* Node = Target.Node.Get())
 	{
-		return Node->Harvest(this);
+		bHarvested = Node->Harvest(this);
 	}
-	AIoAHarvestManager* Manager = AIoAHarvestManager::Get(this);
-	return Manager && Target.Component.IsValid()
-		&& Manager->HitInstance(Target.Component.Get(), Target.Index, this, GetOwner()->GetActorLocation());
+	else if (AIoAHarvestManager* Manager = AIoAHarvestManager::Get(this); Manager && Target.Component.IsValid())
+	{
+		bHarvested = Manager->HitInstance(Target.Component.Get(), Target.Index, this, GetOwner()->GetActorLocation());
+	}
+	if (bHarvested)
+	{
+		AddKnowledge(PointsPerHarvest);
+	}
+	return bHarvested;
 }
 
 void UIoAInventoryComponent::HarvestOnImpact(const FIoAHarvestTarget& Target, float Delay)
@@ -532,6 +566,7 @@ void UIoAInventoryComponent::Server_Craft_Implementation(UIoARecipeData* Recipe)
 		RemoveItem(Ingredient.Item, Ingredient.Count);
 	}
 	AddItem(Recipe->Result, Recipe->ResultCount);
+	AddKnowledge(PointsPerCraft);
 }
 
 void UIoAInventoryComponent::Server_Equip_Implementation(UIoAItemData* Item)
@@ -736,6 +771,136 @@ void UIoAInventoryComponent::AutoAssignHotbar(UIoAItemData* Item)
 }
 
 void UIoAInventoryComponent::OnRep_Hotbar()
+{
+	OnInventoryChanged.Broadcast();
+}
+
+void UIoAInventoryComponent::InitProgress()
+{
+	if (!TechTree)
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < TechTree->Tiers.Num(); ++Index)
+	{
+		if (TechTree->Tiers[Index].bUnlockedAtStart)
+		{
+			UnlockedTiers.AddUnique(Index + 1);
+		}
+	}
+	for (UIoARecipeData* Recipe : TechTree->Recipes)
+	{
+		if (Recipe && Recipe->bStartsUnlocked)
+		{
+			UnlockedRecipes.AddUnique(Recipe);
+		}
+	}
+	OnRep_Progress();
+}
+
+TArray<UIoARecipeData*> UIoAInventoryComponent::GetCraftableRecipes() const
+{
+	TArray<UIoARecipeData*> Out;
+	if (TechTree)
+	{
+		for (UIoARecipeData* Recipe : TechTree->Recipes)
+		{
+			if (IsRecipeUnlocked(Recipe))
+			{
+				Out.Add(Recipe);
+			}
+		}
+	}
+	return Out;
+}
+
+bool UIoAInventoryComponent::IsNearStation(FName StationId) const
+{
+	return AIoACraftingStation::IsNear(GetOwner(), StationId);
+}
+
+bool UIoAInventoryComponent::IsRecipeUnlocked(const UIoARecipeData* Recipe) const
+{
+	return Recipe && UnlockedRecipes.Contains(Recipe);
+}
+
+bool UIoAInventoryComponent::IsTierUnlocked(int32 Tier) const
+{
+	return UnlockedTiers.Contains(Tier);
+}
+
+bool UIoAInventoryComponent::CanUnlock(const UIoARecipeData* Recipe, FText* WhyNot) const
+{
+	auto Fail = [WhyNot](const TCHAR* Reason)
+	{
+		if (WhyNot)
+		{
+			*WhyNot = FText::FromString(Reason);
+		}
+		return false;
+	};
+	if (!Recipe)
+	{
+		return Fail(TEXT(""));
+	}
+	if (IsRecipeUnlocked(Recipe))
+	{
+		return Fail(TEXT("J\u00e1 desbloqueada"));
+	}
+	if (!IsTierUnlocked(Recipe->Tier))
+	{
+		return Fail(TEXT("N\u00edvel bloqueado"));
+	}
+	for (const UIoARecipeData* Required : Recipe->Prerequisites)
+	{
+		if (!IsRecipeUnlocked(Required))
+		{
+			return Fail(TEXT("Desbloqueie os requisitos primeiro"));
+		}
+	}
+	if (KnowledgePoints < Recipe->KnowledgeCost)
+	{
+		return Fail(TEXT("Conhecimento insuficiente"));
+	}
+	return true;
+}
+
+void UIoAInventoryComponent::RequestUnlock(UIoARecipeData* Recipe)
+{
+	Server_Unlock(Recipe);
+}
+
+void UIoAInventoryComponent::Server_Unlock_Implementation(UIoARecipeData* Recipe)
+{
+	if (!TechTree || !TechTree->Recipes.Contains(Recipe) || !CanUnlock(Recipe))
+	{
+		return;
+	}
+	KnowledgePoints -= Recipe->KnowledgeCost;
+	UnlockedRecipes.Add(Recipe);
+	OnRep_Progress();
+	Client_Notice(FText::Format(FText::FromString(TEXT("Receita desbloqueada: {0}")), Recipe->Result ? Recipe->Result->DisplayName : FText::GetEmpty()));
+}
+
+void UIoAInventoryComponent::UnlockTier(int32 Tier)
+{
+	if (GetOwner()->HasAuthority() && !UnlockedTiers.Contains(Tier))
+	{
+		UnlockedTiers.Add(Tier);
+		OnRep_Progress();
+	}
+}
+
+void UIoAInventoryComponent::AddKnowledge(int32 Points)
+{
+	if (GetOwner()->HasAuthority() && Points > 0)
+	{
+		KnowledgePoints += Points;
+		OnRep_Progress();
+	}
+}
+
+void UIoAInventoryComponent::OnRep_Progress()
 {
 	OnInventoryChanged.Broadcast();
 }
