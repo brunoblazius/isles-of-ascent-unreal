@@ -1,0 +1,56 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "IoAScreenWidget.h"
+#include "IoAInventoryWidget.generated.h"
+
+class UImage;
+class UMaterialInstanceDynamic;
+class USceneCaptureComponent2D;
+class UTextBlock;
+class UTextureRenderTarget2D;
+class UUniformGridPanel;
+class UVerticalBox;
+
+/** Tab screen: backpack grid on the left, worn slots around a live preview of the character on the right. */
+UCLASS()
+class ISLESOFASCENT_API UIoAInventoryWidget : public UIoAScreenWidget
+{
+	GENERATED_BODY()
+
+public:
+	virtual void SetOpen(bool bInOpen) override;
+
+protected:
+	virtual void BuildTree() override;
+	virtual void Refresh() override;
+	virtual void NativeDestruct() override;
+
+private:
+	void StartPreview();
+	void StopPreview();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUniformGridPanel> BagGrid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> BagCaption;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> LeftSlots;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> RightSlots;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> Preview;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneCaptureComponent2D> PreviewCapture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> PreviewTarget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PreviewMaterial;
+};

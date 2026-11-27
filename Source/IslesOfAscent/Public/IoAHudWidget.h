@@ -1,0 +1,56 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "IoAHudWidget.generated.h"
+
+class UIoAInventoryComponent;
+class UIoAItemData;
+class UImage;
+class UTextBlock;
+class UWidget;
+
+/** Always-on HUD: "[E] Coletar X" prompt, "+N item" toast and the panel key hints. */
+UCLASS()
+class ISLESOFASCENT_API UIoAHudWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	void Init(UIoAInventoryComponent* InInventory);
+
+	/** Hides the prompt and hints while a full-screen panel is open. */
+	void SetPanelOpen(bool bOpen);
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+private:
+	UFUNCTION()
+	void ShowGain(UIoAItemData* Item, int32 Count);
+
+	void BuildTree();
+
+	TWeakObjectPtr<UIoAInventoryComponent> Inventory;
+	float ToastTimeLeft = 0.f;
+	bool bPanelOpen = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> Prompt;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PromptText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> Toast;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> ToastIcon;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ToastText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> Hints;
+};
