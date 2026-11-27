@@ -17,34 +17,50 @@ OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
                        'SourceArt', 'UI', 'Icons')
 
 
-def setup_scene():
-    """Eevee, transparent film, flat 'Standard' colours, soft sky light, a sun and an ortho camera."""
+def _area_light(name, energy, size, colour, location):
+    """Large soft area light aimed at the origin (items are rendered around it)."""
     sc = bpy.context.scene
-    for engine in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE'):
-        try:
-            sc.render.engine = engine
-            break
-        except TypeError:
-            continue
+    obj = bpy.data.objects.get(name)
+    if not obj:
+        obj = bpy.data.objects.new(name, bpy.data.lights.new(name, 'AREA'))
+        sc.collection.objects.link(obj)
+    obj.data.energy = energy
+    obj.data.size = size
+    obj.data.color = colour
+    obj.location = location
+    obj.rotation_euler = (-Vector(location)).to_track_quat('-Z', 'Y').to_euler()
+    return obj
+
+
+def setup_scene(resolution=512):
+    """Product-shot look: Cycles, AgX, warm key / cool fill / rim area lights, soft grey sky, ortho camera."""
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'
+    sc.cycles.samples = 96
+    sc.cycles.use_denoising = True
     sc.render.film_transparent = True
-    sc.render.resolution_x = sc.render.resolution_y = 256
+    sc.render.resolution_x = sc.render.resolution_y = resolution
     sc.render.image_settings.file_format = 'PNG'
     sc.render.image_settings.color_mode = 'RGBA'
-    sc.view_settings.view_transform = 'Standard'
+    try:
+        sc.view_settings.view_transform = 'AgX'
+        sc.view_settings.look = 'AgX - Medium High Contrast'
+    except TypeError:
+        sc.view_settings.view_transform = 'Filmic'
 
     if not sc.world:
         sc.world = bpy.data.worlds.new('W')
     sc.world.use_nodes = True
     bg = next(n for n in sc.world.node_tree.nodes if n.type == 'BACKGROUND')
-    bg.inputs[0].default_value = (0.9, 0.95, 1, 1)
-    bg.inputs[1].default_value = 0.9
+    bg.inputs[0].default_value = (0.55, 0.6, 0.65, 1)
+    bg.inputs[1].default_value = 0.35
 
-    if 'ICO_Sun' not in bpy.data.objects:
-        light = bpy.data.lights.new('ICO_Sun', 'SUN')
-        light.energy = 3.2
-        sun = bpy.data.objects.new('ICO_Sun', light)
-        sc.collection.objects.link(sun)
-        sun.rotation_euler = Euler((math.radians(50), math.radians(10), math.radians(-35)))
+    old_sun = bpy.data.objects.get('ICO_Sun')
+    if old_sun:
+        bpy.data.objects.remove(old_sun)
+    _area_light('ICO_Key', 900, 3.0, (1.0, 0.92, 0.8), (-3.0, -4.0, 4.5))
+    _area_light('ICO_Fill', 250, 4.0, (0.75, 0.85, 1.0), (4.5, -3.0, 1.5))
+    _area_light('ICO_Rim', 700, 2.0, (1.0, 0.95, 0.9), (1.5, 5.0, 3.5))
     if 'ICO_Cam' not in bpy.data.objects:
         cam_data = bpy.data.cameras.new('ICO_Cam')
         cam_data.type = 'ORTHO'
