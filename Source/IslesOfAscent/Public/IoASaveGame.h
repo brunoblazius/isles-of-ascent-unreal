@@ -1,0 +1,98 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
+#include "IoASaveGame.generated.h"
+
+USTRUCT()
+struct FIoASavedStack
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FSoftObjectPath Item;
+
+	UPROPERTY()
+	int32 Count = 0;
+};
+
+/** One player's progress, keyed by PlayerKey (the host is "Host"). */
+USTRUCT()
+struct FIoAPlayerSave
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString PlayerKey;
+
+	UPROPERTY()
+	FTransform Transform;
+
+	UPROPERTY()
+	TArray<FIoASavedStack> Items;
+
+	/** Indexed by EIoAEquipSlot; empty paths for free slots. */
+	UPROPERTY()
+	TArray<FSoftObjectPath> Equipped;
+
+	UPROPERTY()
+	TArray<FSoftObjectPath> Hotbar;
+
+	UPROPERTY()
+	int32 KnowledgePoints = 0;
+
+	UPROPERTY()
+	TArray<FSoftObjectPath> UnlockedRecipes;
+
+	UPROPERTY()
+	TArray<int32> UnlockedTiers;
+};
+
+/** Something a player built. */
+USTRUCT()
+struct FIoASavedPiece
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FSoftObjectPath Recipe;
+
+	UPROPERTY()
+	FTransform Transform;
+};
+
+/** A used-up scattered instance and how long until it grows back. */
+USTRUCT()
+struct FIoASavedHarvest
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString ActorName;
+
+	UPROPERTY()
+	FString ComponentName;
+
+	UPROPERTY()
+	int32 Index = INDEX_NONE;
+
+	UPROPERTY()
+	float SecondsLeft = 0.f;
+};
+
+/** Everything that survives quitting the game: players, constructions and harvested resources. */
+UCLASS()
+class ISLESOFASCENT_API UIoASaveGame : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TArray<FIoAPlayerSave> Players;
+
+	UPROPERTY()
+	TArray<FIoASavedPiece> Pieces;
+
+	UPROPERTY()
+	TArray<FIoASavedHarvest> Harvested;
+};

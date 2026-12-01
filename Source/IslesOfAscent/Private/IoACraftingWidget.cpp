@@ -92,7 +92,7 @@ TArray<UIoARecipeData*> UIoACraftingWidget::VisibleRecipes() const
 	{
 		for (UIoARecipeData* Recipe : Inv->GetCraftableRecipes())
 		{
-			if (Recipe && Recipe->Result && (!Category.IsSet() || Recipe->Result->ItemCategory == Category.GetValue()))
+			if (Recipe && Recipe->Result && !Recipe->Placeable && (!Category.IsSet() || Recipe->Result->ItemCategory == Category.GetValue()))
 			{
 				Out.Add(Recipe);
 			}

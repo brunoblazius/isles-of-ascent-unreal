@@ -9,6 +9,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -22,14 +23,15 @@
 
 namespace
 {
-	constexpr float NodeWidth = 260.f;
+	constexpr float NodeWidth = 230.f;
 	constexpr float NodeHeight = 84.f;
-	constexpr float ColumnStep = 330.f;
+	constexpr float ColumnStep = 268.f;
 	constexpr float RowStep = 100.f;
-	constexpr float GraphLeft = 150.f;
+	constexpr float GraphLeft = 36.f;
+	constexpr int32 MaxColumns = 4;
 	constexpr float SectionGap = 46.f;
 
-	const EIoAItemCategory Sections[] = {EIoAItemCategory::Tool, EIoAItemCategory::Clothing, EIoAItemCategory::Material};
+	const EIoAItemCategory Sections[] = {EIoAItemCategory::Tool, EIoAItemCategory::Clothing, EIoAItemCategory::Building, EIoAItemCategory::Material};
 
 	const TCHAR* SectionName(EIoAItemCategory Section)
 	{
@@ -37,6 +39,7 @@ namespace
 		{
 		case EIoAItemCategory::Tool: return TEXT("FERRAMENTAS");
 		case EIoAItemCategory::Clothing: return TEXT("VESTUÁRIO");
+		case EIoAItemCategory::Building: return TEXT("CONSTRUÇÃO");
 		default: return TEXT("MATERIAIS");
 		}
 	}
@@ -120,8 +123,13 @@ void UIoATechTreeWidget::BuildTree()
 	UHorizontalBoxSlot* GraphSlot = Body->AddChildToHorizontalBox(GraphPanel);
 	GraphSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	GraphSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+	// The graph scrolls when a tier has more than fits.
+	UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
+	GraphPanel->SetContent(Scroll);
+	GraphSize = WidgetTree->ConstructWidget<USizeBox>();
+	Scroll->AddChild(GraphSize);
 	Graph = WidgetTree->ConstructWidget<UCanvasPanel>();
-	GraphPanel->SetContent(Graph);
+	GraphSize->AddChild(Graph);
 
 	USizeBox* DetailBox = WidgetTree->ConstructWidget<USizeBox>();
 	DetailBox->SetWidthOverride(430.f);
@@ -209,16 +217,37 @@ void UIoATechTreeWidget::BuildGraph()
 	TMap<const UIoARecipeData*, int32> Depths;
 	TMap<const UIoARecipeData*, FVector2D> NodePos;
 	float SectionTop = 20.f;
+	bool bFirstSection = true;
 	for (EIoAItemCategory Section : Sections)
 	{
+		// Every section starts at the first column, however deep its first recipe sits (the workbench needs rope).
+		int32 FirstDepth = MAX_int32;
+		for (UIoARecipeData* Recipe : Recipes)
+		{
+			if (Recipe->TreeSection == Section)
+			{
+				FirstDepth = FMath::Min(FirstDepth, DepthOf(Recipe, Depths));
+			}
+		}
 		TMap<int32, TArray<UIoARecipeData*>> Columns;
 		for (UIoARecipeData* Recipe : Recipes)
 		{
 			if (Recipe->TreeSection == Section)
 			{
-				Columns.FindOrAdd(DepthOf(Recipe, Depths)).Add(Recipe);
+				Columns.FindOrAdd(FMath::Min(DepthOf(Recipe, Depths) - FirstDepth, MaxColumns - 1)).Add(Recipe);
 			}
 		}
+		if (Columns.IsEmpty())
+		{
+			continue;
+		}
+		// A faint rule between sections.
+		if (!bFirstSection)
+		{
+			Line(WidgetTree, Graph, FVector2D(20.f, SectionTop - SectionGap / 2.f), FVector2D(GraphLeft + (MaxColumns - 1) * ColumnStep + NodeWidth + 10.f, SectionTop - SectionGap / 2.f),
+				IoAUI::GoldDim * FLinearColor(1.f, 1.f, 1.f, 0.35f));
+		}
+		bFirstSection = false;
 		int32 Rows = 1;
 		for (const TPair<int32, TArray<UIoARecipeData*>>& Column : Columns)
 		{
@@ -240,11 +269,6 @@ void UIoATechTreeWidget::BuildGraph()
 			}
 		}
 		SectionTop += 36.f + Body + SectionGap;
-		if (Section != EIoAItemCategory::Material)
-		{
-			Line(WidgetTree, Graph, FVector2D(20.f, SectionTop - SectionGap / 2.f), FVector2D(GraphLeft + 2 * ColumnStep + NodeWidth + 20.f, SectionTop - SectionGap / 2.f),
-				IoAUI::GoldDim * FLinearColor(1.f, 1.f, 1.f, 0.35f));
-		}
 	}
 
 	// Connectors first so the nodes draw over them.
@@ -299,6 +323,7 @@ void UIoATechTreeWidget::BuildGraph()
 		OnClick(Button, [this, WeakRecipe] { Selected = WeakRecipe; RequestRefresh(); });
 		Place(Graph, Button, NodePos[Recipe], FVector2D(NodeWidth, NodeHeight));
 	}
+	GraphSize->SetHeightOverride(SectionTop);
 }
 
 void UIoATechTreeWidget::BuildLockedTier()
@@ -317,6 +342,7 @@ void UIoATechTreeWidget::BuildLockedTier()
 	BoxSlot->SetAnchors(FAnchors(0.5f, 0.5f));
 	BoxSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 	BoxSlot->SetSize(FVector2D(560.f, 260.f));
+	GraphSize->SetHeightOverride(620.f);
 }
 
 void UIoATechTreeWidget::BuildDetail(UIoARecipeData* Recipe)

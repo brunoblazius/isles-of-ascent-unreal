@@ -11,7 +11,10 @@
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "IoABuildComponent.h"
+#include "IoADoor.h"
 #include "IoAInventoryComponent.h"
+#include "IoARecipeData.h"
 #include "IoAResourceNode.h"
 #include "IoAUIStyle.h"
 
@@ -146,6 +149,42 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 
 	const UIoAInventoryComponent* Inv = Inventory.Get();
+
+	// Building takes over the prompt: what the click will build or take down, or why it cannot.
+	const UIoABuildComponent* Build = Inv ? Inv->GetOwner()->FindComponentByClass<UIoABuildComponent>() : nullptr;
+	if (Build && Build->IsBuilding() && !bPanelOpen)
+	{
+		FText Text;
+		bool bOk = true;
+		if (Build->IsDemolishing())
+		{
+			const FText Target = Build->GetDemolishTarget();
+			bOk = !Target.IsEmpty();
+			Text = bOk ? FText::Format(FText::FromString(TEXT("Desmontar {0}")), Target) : FText::FromString(TEXT("Mire numa construção"));
+		}
+		else
+		{
+			bOk = Build->IsPlacementValid();
+			const FText Name = IoAUI::ItemName(Build->GetSelected() ? Build->GetSelected()->Result.Get() : nullptr);
+			Text = bOk ? FText::Format(FText::FromString(TEXT("Construir {0}   (R ou roda: girar, botão direito: cancelar)")), Name)
+				: FText::Format(FText::FromString(TEXT("{0}: {1}")), Name, Build->GetBlockReason());
+		}
+		PromptKey->SetText(FText::FromString(TEXT("Clique")));
+		PromptText->SetText(Text);
+		PromptText->SetColorAndOpacity(FSlateColor(bOk ? IoAUI::Text : IoAUI::TextDim));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoADoor* Door = Build && !bPanelOpen ? Build->DoorInView() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::FromString(Door->IsOpen() ? TEXT("Fechar porta") : TEXT("Abrir porta")));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
 	FIoAHarvestTarget Target;
 	if (Inv && !bPanelOpen && Inv->FindAnyTarget(Target) && Target.Yield())
 	{

@@ -7,6 +7,8 @@
 #include "EngineUtils.h"
 #include "IoAInventoryComponent.h"
 #include "IoAResourceNode.h"
+#include "IoASaveGame.h"
+#include "IoASaveSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -67,6 +69,14 @@ void AIoAHarvestManager::BeginPlay()
 {
 	Super::BeginPlay();
 	GatherComponents();
+	if (HasAuthority())
+	{
+		const UIoASaveSubsystem* Saves = GetWorld()->GetSubsystem<UIoASaveSubsystem>();
+		if (const TArray<FIoASavedHarvest>* Saved = Saves ? Saves->GetHarvested() : nullptr)
+		{
+			ReadSave(*Saved);
+		}
+	}
 }
 
 void AIoAHarvestManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -175,13 +185,13 @@ bool AIoAHarvestManager::HitInstance(UInstancedStaticMeshComponent* Component, i
 	Entry.FallDirection = (Instance.GetLocation() - From).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
 	ApplyHarvested(true);
 
-	FTimerHandle Timer;
-	GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateUObject(this, &AIoAHarvestManager::Respawn, Component, Index), Rule->RespawnSeconds, false);
+	ScheduleRespawn(Component, Index, Rule->RespawnSeconds);
 	return true;
 }
 
 void AIoAHarvestManager::Respawn(UInstancedStaticMeshComponent* Component, int32 Index)
 {
+	RespawnAt.Remove(FInstanceKey(Component, Index));
 	Harvested.RemoveAll([Component, Index](const FIoAHarvestedInstance& E) { return E.Component == Component && E.Index == Index; });
 	ApplyHarvested(false);
 }
@@ -282,4 +292,47 @@ void AIoAFallingTree::Tick(float DeltaSeconds)
 	{
 		Destroy();
 	}
+}
+
+void AIoAHarvestManager::ScheduleRespawn(UInstancedStaticMeshComponent* Component, int32 Index, float Seconds)
+{
+	RespawnAt.Add(FInstanceKey(Component, Index), GetWorld()->GetTimeSeconds() + Seconds);
+	FTimerHandle Timer;
+	GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateUObject(this, &AIoAHarvestManager::Respawn, Component, Index),
+		FMath::Max(Seconds, 0.1f), false);
+}
+
+void AIoAHarvestManager::WriteSave(TArray<FIoASavedHarvest>& Out) const
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (const FIoAHarvestedInstance& Entry : Harvested)
+	{
+		const UInstancedStaticMeshComponent* Component = Entry.Component;
+		const double* When = RespawnAt.Find(FInstanceKey(Component, Entry.Index));
+		if (Component && Component->GetOwner() && When)
+		{
+			Out.Add({Component->GetOwner()->GetName(), Component->GetName(), Entry.Index, static_cast<float>(*When - Now)});
+		}
+	}
+}
+
+void AIoAHarvestManager::ReadSave(const TArray<FIoASavedHarvest>& Saved)
+{
+	for (const FIoASavedHarvest& Item : Saved)
+	{
+		const FWatched* Found = Watched.FindByPredicate([&Item](const FWatched& W)
+		{
+			const UInstancedStaticMeshComponent* C = W.Component.Get();
+			return C && C->GetName() == Item.ComponentName && C->GetOwner() && C->GetOwner()->GetName() == Item.ActorName;
+		});
+		if (!Found)
+		{
+			continue;
+		}
+		FIoAHarvestedInstance& Entry = Harvested.AddDefaulted_GetRef();
+		Entry.Component = Found->Component.Get();
+		Entry.Index = Item.Index;
+		ScheduleRespawn(Entry.Component, Item.Index, Item.SecondsLeft);
+	}
+	ApplyHarvested(false);
 }

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "IoAItemData.h"
+#include "IoAPlaceableData.h"
 #include "IoARecipeData.generated.h"
 
 /** Turns a set of ingredients into a result item. One asset per recipe; its place in the tech tree lives here too. */
@@ -20,6 +21,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe", meta = (ClampMin = 1))
 	int32 ResultCount = 1;
+
+	/** Set for construction recipes: built with the hammer instead of crafted with B. The Result item only names it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe")
+	TObjectPtr<UIoAPlaceableData> Placeable = nullptr;
 
 	/** Crafting station that must be nearby (e.g. "Bancada"). None = crafted anywhere from the B screen. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe")

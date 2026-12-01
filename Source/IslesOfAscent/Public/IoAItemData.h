@@ -33,7 +33,9 @@ enum class EIoAItemCategory : uint8
 {
 	Material,
 	Tool,
-	Clothing
+	Clothing,
+	/** Construction pieces and stations (tech tree section only). */
+	Building
 };
 
 USTRUCT(BlueprintType)
@@ -99,6 +101,10 @@ public:
 	/** Played when this tool is used on a resource that requires it (chop, mine). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	TObjectPtr<UAnimMontage> UseMontage = nullptr;
+
+	/** In the hand, opens the build menu (right click) and places pieces (left click). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	bool bIsBuildTool = false;
 
 	bool IsWearable() const { return EquipSlot != EIoAEquipSlot::None && EquipSlot != EIoAEquipSlot::Count; }
 };

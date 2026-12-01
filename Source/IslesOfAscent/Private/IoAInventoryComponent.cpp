@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "IoABuildComponent.h"
 #include "IoACraftingWidget.h"
 #include "IoAHudWidget.h"
 #include "IoAHarvestManager.h"
@@ -16,8 +17,20 @@
 #include "IoATechTreeWidget.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
+#include "IoASaveGame.h"
+#include "IoASaveSubsystem.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
+
+namespace
+{
+	/** While a piece (or "Desmontar") is chosen, the number keys must not swap the hammer away. */
+	bool IsBuilding(const AActor* Owner)
+	{
+		const UIoABuildComponent* Build = Owner ? Owner->FindComponentByClass<UIoABuildComponent>() : nullptr;
+		return Build && Build->IsBuilding();
+	}
+}
 
 UIoAInventoryComponent::UIoAInventoryComponent()
 {
@@ -56,6 +69,11 @@ void UIoAInventoryComponent::BeginPlay()
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
 		Pawn->ReceiveControllerChangedDelegate.AddDynamic(this, &UIoAInventoryComponent::OnControllerChanged);
+		// The host's pawn is usually possessed before BeginPlay, so the delegate above never fires for it.
+		if (Pawn->GetController())
+		{
+			RestoreSave();
+		}
 	}
 	SetupLocalPlayer();
 }
@@ -70,6 +88,26 @@ void UIoAInventoryComponent::OnControllerChanged(APawn* Pawn, AController* OldCo
 {
 	TeardownLocalPlayer();
 	SetupLocalPlayer();
+
+	if (NewController)
+	{
+		RestoreSave();
+	}
+}
+
+void UIoAInventoryComponent::RestoreSave()
+{
+	// Only once a controller is known is it known which player this pawn belongs to.
+	if (!GetOwner()->HasAuthority() || bRestoredSave)
+	{
+		return;
+	}
+	bRestoredSave = true;
+	const UIoASaveSubsystem* Saves = GetWorld()->GetSubsystem<UIoASaveSubsystem>();
+	if (const FIoAPlayerSave* Saved = Saves ? Saves->FindPlayer(Cast<APawn>(GetOwner())) : nullptr)
+	{
+		ReadSave(*Saved);
+	}
 }
 
 void UIoAInventoryComponent::SetupLocalPlayer()
@@ -168,11 +206,23 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 
 void UIoAInventoryComponent::OnInteractPressed()
 {
+	// A door in view takes E before anything to gather.
+	UIoABuildComponent* Build = GetOwner()->FindComponentByClass<UIoABuildComponent>();
+	if (!IsAnyScreenOpen() && Build && Build->ToggleDoorInView())
+	{
+		return;
+	}
 	RequestInteract();
 }
 
 void UIoAInventoryComponent::OnUseToolPressed()
 {
+	// In build mode the click places (or takes down) a piece instead of swinging at resources.
+	UIoABuildComponent* Build = GetOwner()->FindComponentByClass<UIoABuildComponent>();
+	if (Build && Build->HandlePrimary())
+	{
+		return;
+	}
 	RequestUseTool();
 }
 
@@ -695,6 +745,10 @@ void UIoAInventoryComponent::ApplyClothing()
 
 void UIoAInventoryComponent::OnHotbarPressed(int32 Index)
 {
+	if (IsBuilding(GetOwner()))
+	{
+		return;
+	}
 	// With the inventory open, the number key files the hovered item into that slot instead.
 	if (InventoryScreen && InventoryScreen->IsOpen())
 	{
@@ -903,4 +957,73 @@ void UIoAInventoryComponent::AddKnowledge(int32 Points)
 void UIoAInventoryComponent::OnRep_Progress()
 {
 	OnInventoryChanged.Broadcast();
+}
+
+void UIoAInventoryComponent::PlayToolSwing()
+{
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	Multicast_PlayHarvest(Tool && Tool->UseMontage ? Tool->UseMontage.Get() : HarvestMontage.Get());
+}
+
+void UIoAInventoryComponent::WriteSave(FIoAPlayerSave& Out) const
+{
+	Out.Transform = GetOwner()->GetActorTransform();
+	for (const FIoAItemStack& Stack : Items)
+	{
+		Out.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
+	}
+	for (const UIoAItemData* Item : Equipped)
+	{
+		Out.Equipped.Add(FSoftObjectPath(Item));
+	}
+	for (const UIoAItemData* Item : Hotbar)
+	{
+		Out.Hotbar.Add(FSoftObjectPath(Item));
+	}
+	Out.KnowledgePoints = KnowledgePoints;
+	for (const UIoARecipeData* Recipe : UnlockedRecipes)
+	{
+		Out.UnlockedRecipes.Add(FSoftObjectPath(Recipe));
+	}
+	Out.UnlockedTiers = UnlockedTiers;
+}
+
+void UIoAInventoryComponent::ReadSave(const FIoAPlayerSave& Saved)
+{
+	auto Load = [](const FSoftObjectPath& Path) { return Path.IsValid() ? Path.TryLoad() : nullptr; };
+
+	Items.Reset();
+	for (const FIoASavedStack& Stack : Saved.Items)
+	{
+		if (UIoAItemData* Item = Cast<UIoAItemData>(Load(Stack.Item)))
+		{
+			Items.Add({Item, Stack.Count});
+		}
+	}
+	for (int32 Index = 0; Index < Equipped.Num(); ++Index)
+	{
+		Equipped[Index] = Saved.Equipped.IsValidIndex(Index) ? Cast<UIoAItemData>(Load(Saved.Equipped[Index])) : nullptr;
+	}
+	for (int32 Index = 0; Index < Hotbar.Num(); ++Index)
+	{
+		Hotbar[Index] = Saved.Hotbar.IsValidIndex(Index) ? Cast<UIoAItemData>(Load(Saved.Hotbar[Index])) : nullptr;
+	}
+	KnowledgePoints = Saved.KnowledgePoints;
+	for (const FSoftObjectPath& Path : Saved.UnlockedRecipes)
+	{
+		if (UIoARecipeData* Recipe = Cast<UIoARecipeData>(Load(Path)))
+		{
+			UnlockedRecipes.AddUnique(Recipe);
+		}
+	}
+	for (int32 Tier : Saved.UnlockedTiers)
+	{
+		UnlockedTiers.AddUnique(Tier);
+	}
+
+	GetOwner()->SetActorTransform(Saved.Transform, false, nullptr, ETeleportType::TeleportPhysics);
+	OnRep_Items();
+	OnRep_Equipped();
+	OnRep_Hotbar();
+	OnRep_Progress();
 }

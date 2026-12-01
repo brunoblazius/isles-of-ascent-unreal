@@ -1,14 +1,10 @@
 #include "IoACraftingStation.h"
 
-#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
 AIoACraftingStation::AIoACraftingStation()
 {
-	bReplicates = true;
-	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
-	RootComponent = Mesh;
 }
 
 bool AIoACraftingStation::IsNear(const AActor* Who, FName StationId)

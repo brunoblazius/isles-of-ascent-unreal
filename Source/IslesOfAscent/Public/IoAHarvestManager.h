@@ -8,6 +8,7 @@
 class AIoAResourceNode;
 class UInstancedStaticMeshComponent;
 class UIoAInventoryComponent;
+struct FIoASavedHarvest;
 
 /** Something the player can harvest right now: a resource actor or one scattered instance. */
 struct ISLESOFASCENT_API FIoAHarvestTarget
@@ -63,6 +64,9 @@ public:
 	/** Server only. One hit: gives the yield, and on the last hit the bonus, then uses the instance up. */
 	bool HitInstance(UInstancedStaticMeshComponent* Component, int32 Index, UIoAInventoryComponent* Inventory, const FVector& From);
 
+	/** Server: used-up instances and the seconds until each grows back, for the save file. */
+	void WriteSave(TArray<FIoASavedHarvest>& Out) const;
+
 	UPROPERTY(EditAnywhere, Category = "Harvest")
 	TObjectPtr<UIoAHarvestRules> Rules;
 
@@ -86,6 +90,10 @@ private:
 	const FIoAHarvestRule* RuleFor(const UInstancedStaticMeshComponent* Component) const;
 	void Respawn(UInstancedStaticMeshComponent* Component, int32 Index);
 
+	/** Server: brings back the used-up instances from the save file. */
+	void ReadSave(const TArray<FIoASavedHarvest>& Saved);
+	void ScheduleRespawn(UInstancedStaticMeshComponent* Component, int32 Index, float Seconds);
+
 	UFUNCTION()
 	void OnRep_Harvested();
 
@@ -99,6 +107,9 @@ private:
 
 	/** Server: hits taken by instances that are not used up yet. */
 	TMap<FInstanceKey, int32> HitsTaken;
+
+	/** Server: world time each used-up instance grows back. */
+	TMap<FInstanceKey, double> RespawnAt;
 
 	/** Instances currently hidden here, with the transform to restore. */
 	TMap<FInstanceKey, FTransform> Hidden;

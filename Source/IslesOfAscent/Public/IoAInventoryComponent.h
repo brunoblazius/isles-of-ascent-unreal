@@ -14,6 +14,7 @@ class UEnhancedInputComponent;
 class UInputAction;
 class UIoACraftingWidget;
 class UIoATechTree;
+struct FIoAPlayerSave;
 class UIoATechTreeWidget;
 class UIoAHudWidget;
 class UIoAInventoryWidget;
@@ -218,6 +219,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ToggleTechTreeScreen();
 
+	/** Opens Screen (closing any other) or closes it, and switches the mouse cursor and input mode. */
+	void ToggleScreen(UIoAScreenWidget* Screen);
+
+	/** Server: plays the swing of the tool in hand for everyone. */
+	void PlayToolSwing();
+
+	/** Server: copies this player's bag, clothes, hotbar and progress into a save record. */
+	void WriteSave(FIoAPlayerSave& Out) const;
+
+	/** Server: restores a save record (and moves the pawn to where it was saved). */
+	void ReadSave(const FIoAPlayerSave& Saved);
+
 	UPROPERTY(EditAnywhere, Category = "Clothing")
 	FName BodyComponentName = TEXT("StylizedMesh");
 
@@ -331,6 +344,12 @@ private:
 
 	TSet<FName> AppliedMorphs;
 
+	/** Server: applies this player's saved progress, once. */
+	void RestoreSave();
+
+	/** Server: the saved progress was applied once this pawn got its player. */
+	bool bRestoredSave = false;
+
 	float LastActionTime = -1000.f;
 
 	UPROPERTY(Transient)
@@ -338,8 +357,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> LocalInput = nullptr;
-
-	void ToggleScreen(UIoAScreenWidget* Screen);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UIoAHudWidget> Hud = nullptr;

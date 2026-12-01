@@ -5,6 +5,7 @@
 #include "IoATechTreeWidget.generated.h"
 
 class UCanvasPanel;
+class USizeBox;
 class UHorizontalBox;
 class UIoARecipeData;
 class UTextBlock;
@@ -40,6 +41,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> Graph;
+
+	/** Gives the graph its height inside the scroll box (a canvas has no size of its own). */
+	UPROPERTY(Transient)
+	TObjectPtr<USizeBox> GraphSize;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> Detail;

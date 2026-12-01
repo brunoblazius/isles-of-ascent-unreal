@@ -1,0 +1,59 @@
+#include "IoABuildPiece.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "IoAPlaceableData.h"
+#include "IoARecipeData.h"
+#include "LandscapeProxy.h"
+#include "Net/UnrealNetwork.h"
+
+AIoABuildPiece::AIoABuildPiece()
+{
+	bReplicates = true;
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	RootComponent = Mesh;
+}
+
+void AIoABuildPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AIoABuildPiece, Recipe);
+}
+
+void AIoABuildPiece::Setup(UIoARecipeData* InRecipe)
+{
+	Recipe = InRecipe;
+	OnRep_Recipe();
+}
+
+void AIoABuildPiece::OnRep_Recipe()
+{
+	// Pieces take their look from the recipe when it has a mesh; others keep their Blueprint mesh.
+	const UIoAPlaceableData* Placeable = Recipe ? Recipe->Placeable.Get() : nullptr;
+	if (Placeable && Placeable->Mesh)
+	{
+		Mesh->SetStaticMesh(Placeable->Mesh);
+	}
+	ClearGrass();
+}
+
+void AIoABuildPiece::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ALandscapeProxy::RemoveExclusionBox(FWeakObjectPtr(this));
+	Super::EndPlay(EndPlayReason);
+}
+
+void AIoABuildPiece::ClearGrass()
+{
+	const UIoAPlaceableData* Placeable = Recipe ? Recipe->Placeable.Get() : nullptr;
+	if (!Placeable || GetNetMode() == NM_DedicatedServer || (Placeable->Snap != EIoASnap::Floor && Placeable->Snap != EIoASnap::Free))
+	{
+		return;
+	}
+	// Only grass growing close enough to poke through: on high stilts the grass underneath stays.
+	constexpr float GrassHeight = 100.f;
+	const FBox Bounds = GetComponentsBoundingBox();
+	const float Base = Placeable->Snap == EIoASnap::Floor ? GetActorLocation().Z : Bounds.Min.Z;
+	const FBox Footprint(FVector(Bounds.Min.X, Bounds.Min.Y, Base - GrassHeight), FVector(Bounds.Max.X, Bounds.Max.Y, Bounds.Max.Z + 50.f));
+	ALandscapeProxy::RemoveExclusionBox(FWeakObjectPtr(this));
+	ALandscapeProxy::AddExclusionBox(FWeakObjectPtr(this), Footprint);
+}

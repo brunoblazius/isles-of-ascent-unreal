@@ -1,14 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "IoABuildPiece.h"
 #include "IoACraftingStation.generated.h"
 
-class UStaticMeshComponent;
-
-/** A place some recipes need you to stand next to (workbench, tannery, forge). */
+/** A built piece some recipes need you to stand next to (workbench, tannery, forge). */
 UCLASS()
-class ISLESOFASCENT_API AIoACraftingStation : public AActor
+class ISLESOFASCENT_API AIoACraftingStation : public AIoABuildPiece
 {
 	GENERATED_BODY()
 
@@ -20,9 +18,6 @@ public:
 
 	/** Display name of the first station found with this id (for "Requer ..."), or the id itself. */
 	static FText NameOf(const UObject* WorldContext, FName StationId);
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Station")
-	TObjectPtr<UStaticMeshComponent> Mesh;
 
 	/** Matched against UIoARecipeData::RequiredStation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Station")
