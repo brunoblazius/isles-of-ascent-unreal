@@ -180,7 +180,7 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (const AIoADoor* Door = Build && !bPanelOpen ? Build->DoorInView() : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::FromString(Door->IsOpen() ? TEXT("Fechar porta") : TEXT("Abrir porta")));
+		PromptText->SetText(FText::Format(FText::FromString(Door->IsOpen() ? TEXT("Fechar {0}") : TEXT("Abrir {0}")), Door->Noun));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

@@ -65,6 +65,9 @@ public:
 	/** A built door the player is looking at, close enough to open with E. */
 	AIoADoor* DoorInView() const;
 
+	/** Asks the server to open or close this door (a climber pushing a trapdoor open). */
+	void RequestToggle(AIoADoor* Door) { Server_ToggleDoor(Door); }
+
 	/** E: opens or closes the door in view. Returns false if there is none. */
 	UFUNCTION(BlueprintCallable, Category = "Build")
 	bool ToggleDoorInView();

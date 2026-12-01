@@ -31,7 +31,13 @@ enum class EIoASnap : uint8
 	Ceiling,
 	/** One cell of sloped roof (pivot at the cell centre, level with its low edge, which faces local +Y; it rises Height towards -Y).
 	    Sits on the wall under its low edge, or one step up from the slope below it, so slopes stack like stairs. */
-	Slope
+	Slope,
+	/** Under one end of the sloped tile being aimed at, level with its low edge (half gables). */
+	SlopeEnd,
+	/** Along the high edge of the sloped tile being aimed at, on top of it (ridge caps). */
+	SlopeRidge,
+	/** Under the trapdoor being aimed at, from the floor below up to its opening, stretched to fit (hand ladders). */
+	Ladder
 };
 
 /** What a construction recipe puts in the world and how it snaps. */

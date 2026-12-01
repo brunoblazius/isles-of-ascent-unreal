@@ -30,8 +30,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Door")
 	float SwingSpeed = 220.f;
 
+	/** What the prompt calls it ("Abrir porta"). */
+	UPROPERTY(EditAnywhere, Category = "Door")
+	FText Noun = FText::FromString(TEXT("porta"));
+
 protected:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Turns whatever swings to Angle degrees open (the leaf turns about its hinge). */
+	virtual void ApplyAngle(float InAngle);
 
 private:
 	UPROPERTY(VisibleAnywhere)
@@ -41,4 +48,21 @@ private:
 	bool bOpen = false;
 
 	float Angle = 0.f;
+};
+
+/** A floor with an opening and a hinged lid (alçapão): E lifts or lowers the lid; climbing up a ladder pushes it open. */
+UCLASS()
+class ISLESOFASCENT_API AIoATrapdoor : public AIoADoor
+{
+	GENERATED_BODY()
+
+public:
+	AIoATrapdoor();
+
+	/** The lid, hinged on the +Y edge of the opening. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Door")
+	TObjectPtr<UStaticMeshComponent> Lid;
+
+protected:
+	virtual void ApplyAngle(float InAngle) override;
 };

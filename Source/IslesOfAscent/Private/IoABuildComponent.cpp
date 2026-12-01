@@ -298,6 +298,8 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 	FVector Location = Hit.ImpactPoint;
 	float PieceYaw = InYaw;
 	bool bLevelledWithNeighbour = false;
+	FVector Scale = FVector::OneVector;
+	const bool bAttached = Snap == EIoASnap::SlopeEnd || Snap == EIoASnap::SlopeRidge || Snap == EIoASnap::Ladder;
 	auto Refuse = [&](const TCHAR* Why)
 	{
 		Out = FTransform(FRotator(0.f, PieceYaw + Placeable->YawOffset, 0.f), Location);
@@ -305,7 +307,54 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		return false;
 	};
 
-	if (Snap == EIoASnap::Post)
+	if (bAttached)
+	{
+		// Fixed to the sloped tile under the cursor, in that tile's own frame (its low edge faces local +Y).
+		if (Snap == EIoASnap::Ladder)
+		{
+			// Under the trapdoor: stand on the floor below and reach up to the opening.
+			const AIoATrapdoor* Hatch = Cast<AIoATrapdoor>(Hit.GetActor());
+			if (!Hatch)
+			{
+				return Refuse(TEXT("Mire num alçapão"));
+			}
+			PieceYaw = Hatch->GetActorRotation().Yaw;
+			const FVector HatchAt = Hatch->GetActorLocation();
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(IoABuildLadder), false, GetOwner());
+			Params.AddIgnoredActor(Hatch);
+			FHitResult Below;
+			if (!GetWorld()->LineTraceSingleByChannel(Below, HatchAt - FVector(0.f, 0.f, 30.f), HatchAt - FVector(0.f, 0.f, 1200.f), ECC_Visibility, Params))
+			{
+				Location = HatchAt;
+				return Refuse(TEXT("Sem chão embaixo do alçapão"));
+			}
+			Location = FVector(HatchAt.X, HatchAt.Y, Below.ImpactPoint.Z);
+			Scale.Z = FMath::Max(0.3f, (HatchAt.Z - Location.Z) / FMath::Max(1.f, Placeable->Height));
+		}
+		else
+		{
+			const AIoABuildPiece* Tile = Cast<AIoABuildPiece>(Hit.GetActor());
+			const UIoAPlaceableData* TileData = Tile ? PlaceableOf(Tile->GetRecipe()) : nullptr;
+			if (!TileData || TileData->Snap != EIoASnap::Slope)
+			{
+				return Refuse(TEXT("Mire numa telha diagonal"));
+			}
+			PieceYaw = Tile->GetActorRotation().Yaw - TileData->YawOffset;
+			const FRotator Frame(0.f, PieceYaw, 0.f);
+			const FVector TileAt = Tile->GetActorLocation();
+			if (Snap == EIoASnap::SlopeEnd)
+			{
+				const FVector Side = Frame.RotateVector(FVector::ForwardVector);
+				Location = TileAt + Side * (G / 2.f) * (FVector::DotProduct(Hit.ImpactPoint - TileAt, Side) >= 0.f ? 1.f : -1.f);
+			}
+			else
+			{
+				Location = TileAt - Frame.RotateVector(FVector::RightVector) * (G / 2.f);
+				Location.Z += TileData->Height;
+			}
+		}
+	}
+	else if (Snap == EIoASnap::Post)
 	{
 		// Nearest grid corner.
 		Location.X = FMath::RoundToFloat(Location.X / G) * G;
@@ -379,7 +428,11 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		return Top;
 	};
 
-	if (Snap == EIoASnap::Roof || Snap == EIoASnap::Gable)
+	if (bAttached)
+	{
+		// Already placed on its tile above.
+	}
+	else if (Snap == EIoASnap::Roof || Snap == EIoASnap::Gable)
 	{
 		const float Top = WallTop();
 		if (Top == -TNumericLimits<float>::Max())
@@ -480,6 +533,25 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			{
 				Location.Z = Floor->GetComponentsBoundingBox().Max.Z;
 			}
+			if (Snap == EIoASnap::Wall)
+			{
+				// A wall where a wall already stands goes on top of it (half walls under stacked roof tiles, upper storeys).
+				for (bool bRaised = true; bRaised;)
+				{
+					bRaised = false;
+					for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
+					{
+						const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
+						const FVector There = It->GetActorLocation();
+						if (Other && Other->Snap == EIoASnap::Wall && FVector::Dist2D(There, Location) < 20.f && FMath::Abs(There.Z - Location.Z) < 30.f)
+						{
+							Location.Z = There.Z + Other->Height;
+							bRaised = true;
+							break;
+						}
+					}
+				}
+			}
 			if (Snap == EIoASnap::Stairs)
 			{
 				if (!Floor)
@@ -494,7 +566,7 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 	}
 	Location += FRotator(0.f, PieceYaw, 0.f).RotateVector(Placeable->LocalOffset);
 	PieceYaw += Placeable->YawOffset;
-	Out = FTransform(FRotator(0.f, PieceYaw, 0.f), Location);
+	Out = FTransform(FRotator(0.f, PieceYaw, 0.f), Location, Scale);
 
 	if (FVector::Dist2D(Location, GetOwner()->GetActorLocation()) > Reach)
 	{
