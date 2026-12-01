@@ -58,6 +58,12 @@ public:
 
 	bool IsNearStation(FName StationId) const;
 
+	/** The crafting station the player is next to and facing, if any (E opens it). */
+	class AIoACraftingStation* StationInReach() const;
+
+	/** Opens the crafting screen on this station's recipes. */
+	void OpenStation(class AIoACraftingStation* Station);
+
 	UFUNCTION(BlueprintPure, Category = "Tech Tree")
 	int32 GetKnowledgePoints() const { return KnowledgePoints; }
 

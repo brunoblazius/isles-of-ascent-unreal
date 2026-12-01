@@ -148,6 +148,12 @@ bool UIoABuildComponent::HasBuildTool() const
 	return Tool && Tool->bIsBuildTool;
 }
 
+bool UIoABuildComponent::CanBuild(const UIoARecipeData* Recipe) const
+{
+	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
+	return HasBuildTool() || (Placeable && Placeable->bBuildFromCrafting);
+}
+
 void UIoABuildComponent::OnMenuPressed()
 {
 	UIoAInventoryComponent* Inv = GetInventory();
@@ -220,6 +226,12 @@ bool UIoABuildComponent::HandlePrimary()
 	if (ComputePlacement(SelectedRecipe, Yaw, Transform, Reason))
 	{
 		Server_Place(SelectedRecipe, Transform);
+		// Pieces built from the crafting screen are one-offs: back to normal play once it is down.
+		const UIoAPlaceableData* Placeable = PlaceableOf(SelectedRecipe);
+		if (Placeable && Placeable->bBuildFromCrafting)
+		{
+			Cancel();
+		}
 	}
 	return true;
 }
@@ -577,7 +589,7 @@ void UIoABuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	{
 		return;  // only the local player previews
 	}
-	if (IsBuilding() && !HasBuildTool())
+	if ((bDemolish && !HasBuildTool()) || (SelectedRecipe && !CanBuild(SelectedRecipe)))
 	{
 		Cancel();  // put the hammer away -> stop building
 	}
@@ -636,7 +648,7 @@ void UIoABuildComponent::Server_Place_Implementation(UIoARecipeData* Recipe, FTr
 {
 	UIoAInventoryComponent* Inv = GetInventory();
 	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
-	if (!Inv || !Placeable || !HasBuildTool() || !Inv->IsRecipeUnlocked(Recipe)
+	if (!Inv || !Placeable || !CanBuild(Recipe) || !Inv->IsRecipeUnlocked(Recipe)
 		|| FVector::Dist2D(Transform.GetLocation(), GetOwner()->GetActorLocation()) > Reach + 100.f || IsOccupied(Recipe, Transform))
 	{
 		return;

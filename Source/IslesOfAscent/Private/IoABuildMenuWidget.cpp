@@ -94,7 +94,7 @@ void UIoABuildMenuWidget::Refresh()
 	int32 Index = 0;
 	for (UIoARecipeData* Recipe : Inv->TechTree->Recipes)
 	{
-		if (!Recipe || !Recipe->Placeable || !Recipe->Result || !Inv->IsRecipeUnlocked(Recipe))
+		if (!Recipe || !Recipe->Placeable || Recipe->Placeable->bBuildFromCrafting || !Recipe->Result || !Inv->IsRecipeUnlocked(Recipe))
 		{
 			continue;
 		}

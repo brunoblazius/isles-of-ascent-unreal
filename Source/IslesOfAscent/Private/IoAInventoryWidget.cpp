@@ -19,7 +19,9 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "IoABuildComponent.h"
 #include "IoAInventoryComponent.h"
+#include "IoARecipeData.h"
 #include "IoAUIStyle.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -123,12 +125,28 @@ void UIoAInventoryWidget::Refresh()
 			UIoAItemData* Item = Items[Index].Item;
 			UButton* Button = IoAUI::MakeButton(WidgetTree);
 			Button->SetContent(Cell);
-			const TCHAR* Hint = !Item->IsWearable() ? TEXT("{0}\n{1}")
+			const TCHAR* Hint = Item->PlaceRecipe ? TEXT("{0}\n{1}\n(clique para posicionar)")
+				: !Item->IsWearable() ? TEXT("{0}\n{1}")
 				: Item->EquipSlot == EIoAEquipSlot::Hand ? TEXT("{0}\n{1}\n(clique para equipar, 1-7 para a barra)") : TEXT("{0}\n{1}\n(clique para vestir)");
 			Button->SetToolTipText(FText::Format(FText::FromString(Hint), IoAUI::ItemName(Item), Item->Description));
 			TWeakObjectPtr<UIoAItemData> HoverItem = Item;
 			OnHover(Button, [this, HoverItem] { HoveredItem = HoverItem; }, [this, HoverItem] { if (HoveredItem == HoverItem) HoveredItem = nullptr; });
-			if (Item->IsWearable())
+			if (Item->PlaceRecipe)
+			{
+				// A station kit: close the bag and show it as a ghost to put down.
+				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
+				TWeakObjectPtr<UIoARecipeData> WeakRecipe = Item->PlaceRecipe;
+				OnClick(Button, [this, WeakInv, WeakRecipe]
+				{
+					UIoABuildComponent* Build = WeakInv.IsValid() ? WeakInv->GetOwner()->FindComponentByClass<UIoABuildComponent>() : nullptr;
+					if (Build)
+					{
+						WeakInv->ToggleScreen(this);
+						Build->Select(WeakRecipe.Get());
+					}
+				});
+			}
+			else 			if (Item->IsWearable())
 			{
 				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
 				TWeakObjectPtr<UIoAItemData> WeakItem = Item;

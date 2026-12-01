@@ -5,6 +5,7 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "IoABuildComponent.h"
@@ -212,6 +213,14 @@ void UIoAInventoryComponent::OnInteractPressed()
 	{
 		return;
 	}
+	if (!IsAnyScreenOpen())
+	{
+		if (AIoACraftingStation* Station = StationInReach())
+		{
+			OpenStation(Station);
+			return;
+		}
+	}
 	RequestInteract();
 }
 
@@ -233,6 +242,10 @@ void UIoAInventoryComponent::ToggleInventoryScreen()
 
 void UIoAInventoryComponent::ToggleCraftingScreen()
 {
+	if (CraftingScreen && !CraftingScreen->IsOpen())
+	{
+		CraftingScreen->SetStation(NAME_None, FText::GetEmpty());
+	}
 	ToggleScreen(CraftingScreen);
 }
 
@@ -875,7 +888,7 @@ bool UIoAInventoryComponent::IsNearStation(FName StationId) const
 
 bool UIoAInventoryComponent::IsRecipeUnlocked(const UIoARecipeData* Recipe) const
 {
-	return Recipe && UnlockedRecipes.Contains(Recipe);
+	return Recipe && (Recipe->bStartsUnlocked || UnlockedRecipes.Contains(Recipe));
 }
 
 bool UIoAInventoryComponent::IsTierUnlocked(int32 Tier) const
@@ -1026,4 +1039,42 @@ void UIoAInventoryComponent::ReadSave(const FIoAPlayerSave& Saved)
 	OnRep_Equipped();
 	OnRep_Hotbar();
 	OnRep_Progress();
+}
+
+AIoACraftingStation* UIoAInventoryComponent::StationInReach() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoACraftingStation* Best = nullptr;
+	float BestDistance = InteractRange + 150.f;
+	for (TActorIterator<AIoACraftingStation> It(GetWorld()); It; ++It)
+	{
+		const FVector ToStation = It->GetActorLocation() - Here;
+		const float Distance = ToStation.Size2D();
+		// Close enough, and roughly in front (or so close that facing does not matter).
+		if (Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToStation.GetSafeNormal2D()) > 0.35f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+void UIoAInventoryComponent::OpenStation(AIoACraftingStation* Station)
+{
+	if (!Station || !CraftingScreen)
+	{
+		return;
+	}
+	CraftingScreen->SetStation(Station->StationId, Station->DisplayName);
+	if (!CraftingScreen->IsOpen())
+	{
+		ToggleScreen(CraftingScreen);
+	}
 }

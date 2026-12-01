@@ -106,5 +106,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bIsBuildTool = false;
 
+	/** A station kit made at a workbench: clicking it in the bag places it with this recipe (whose cost is the kit itself). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
+	TObjectPtr<class UIoARecipeData> PlaceRecipe = nullptr;
+
 	bool IsWearable() const { return EquipSlot != EIoAEquipSlot::None && EquipSlot != EIoAEquipSlot::Count; }
 };

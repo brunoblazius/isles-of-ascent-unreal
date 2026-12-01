@@ -53,7 +53,9 @@ void AIoABuildPiece::ClearGrass()
 	constexpr float GrassHeight = 100.f;
 	const FBox Bounds = GetComponentsBoundingBox();
 	const float Base = Placeable->Snap == EIoASnap::Floor ? GetActorLocation().Z : Bounds.Min.Z;
-	const FBox Footprint(FVector(Bounds.Min.X, Bounds.Min.Y, Base - GrassHeight), FVector(Bounds.Max.X, Bounds.Max.Y, Bounds.Max.Z + 50.f));
+	// Stations get a margin: grass growing just outside leans over a small footprint.
+	const float Margin = Placeable->Snap == EIoASnap::Free ? 30.f : 0.f;
+	const FBox Footprint(FVector(Bounds.Min.X - Margin, Bounds.Min.Y - Margin, Base - GrassHeight), FVector(Bounds.Max.X + Margin, Bounds.Max.Y + Margin, Bounds.Max.Z + 50.f));
 	ALandscapeProxy::RemoveExclusionBox(FWeakObjectPtr(this));
 	ALandscapeProxy::AddExclusionBox(FWeakObjectPtr(this), Footprint);
 }

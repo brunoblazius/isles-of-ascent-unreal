@@ -12,6 +12,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "IoABuildComponent.h"
+#include "IoACraftingStation.h"
 #include "IoADoor.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
@@ -180,6 +181,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::FromString(Door->IsOpen() ? TEXT("Fechar porta") : TEXT("Abrir porta")));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoACraftingStation* Station = Inv && !bPanelOpen ? Inv->StationInReach() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Usar {0}")), Station->DisplayName));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

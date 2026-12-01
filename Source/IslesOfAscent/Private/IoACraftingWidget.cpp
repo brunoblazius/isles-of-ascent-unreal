@@ -15,6 +15,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "IoABuildComponent.h"
 #include "IoACraftingStation.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
@@ -61,6 +62,8 @@ void UIoACraftingWidget::BuildTree()
 	UVerticalBox* Screen = WidgetTree->ConstructWidget<UVerticalBox>();
 	Frame->AddChild(Screen);
 	Screen->AddChildToVerticalBox(IoAUI::MakeHeader(WidgetTree, FText::FromString(TEXT("Fabricação")), FText::FromString(TEXT("B"))));
+	StationLabel = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 18, true, IoAUI::Gold);
+	Screen->AddChildToVerticalBox(StationLabel)->SetPadding(FMargin(28.f, 8.f, 0.f, 0.f));
 
 	UBorder* TabPanel = IoAUI::MakePanel(WidgetTree, FMargin(16.f, 8.f));
 	Screen->AddChildToVerticalBox(TabPanel)->SetPadding(FMargin(0.f, 10.f));
@@ -92,7 +95,7 @@ TArray<UIoARecipeData*> UIoACraftingWidget::VisibleRecipes() const
 	{
 		for (UIoARecipeData* Recipe : Inv->GetCraftableRecipes())
 		{
-			if (Recipe && Recipe->Result && !Recipe->Placeable && (!Category.IsSet() || Recipe->Result->ItemCategory == Category.GetValue()))
+			if (Recipe && Recipe->Result && Recipe->RequiredStation == StationId && (!Recipe->Placeable || Recipe->Placeable->bBuildFromCrafting) && (!Category.IsSet() || Recipe->Result->ItemCategory == Category.GetValue()))
 			{
 				Out.Add(Recipe);
 			}
@@ -134,6 +137,7 @@ void UIoACraftingWidget::Refresh()
 	}
 	Actions.Reset();
 	BuildTabs();
+	StationLabel->SetText(StationId.IsNone() ? FText::FromString(TEXT("Feito à mão")) : StationName);
 
 	const TArray<UIoARecipeData*> Recipes = VisibleRecipes();
 	if (!Selected.IsValid() || !Recipes.Contains(Selected.Get()))
@@ -204,11 +208,28 @@ void UIoACraftingWidget::BuildDetail(UIoARecipeData* Recipe)
 	const bool bCan = Inv->CanCraft(Recipe);
 	UButton* Craft = IoAUI::MakeButton(WidgetTree, bCan);
 	Craft->SetIsEnabled(bCan);
-	UTextBlock* CraftLabel = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Fabricar")), 24, true, bCan ? IoAUI::Text : IoAUI::TextDim);
+	const bool bPlace = Recipe->Placeable != nullptr;
+	UTextBlock* CraftLabel = IoAUI::MakeText(WidgetTree, FText::FromString(bPlace ? TEXT("Construir") : TEXT("Fabricar")), 24, true, bCan ? IoAUI::Text : IoAUI::TextDim);
 	Craft->SetContent(CraftLabel);
 	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
 	TWeakObjectPtr<UIoARecipeData> WeakRecipe = Recipe;
-	OnClick(Craft, [WeakInv, WeakRecipe] { if (WeakInv.IsValid()) WeakInv->RequestCraft(WeakRecipe.Get()); });
+	if (bPlace)
+	{
+		// Pieces built from here (campfire) are placed right away: close the screen and show the ghost, no hammer needed.
+		OnClick(Craft, [this, WeakInv, WeakRecipe]
+		{
+			UIoABuildComponent* Build = WeakInv.IsValid() ? WeakInv->GetOwner()->FindComponentByClass<UIoABuildComponent>() : nullptr;
+			if (Build)
+			{
+				WeakInv->ToggleScreen(this);
+				Build->Select(WeakRecipe.Get());
+			}
+		});
+	}
+	else
+	{
+		OnClick(Craft, [WeakInv, WeakRecipe] { if (WeakInv.IsValid()) WeakInv->RequestCraft(WeakRecipe.Get()); });
+	}
 	UVerticalBoxSlot* CraftSlot = Detail->AddChildToVerticalBox(Craft);
 	CraftSlot->SetPadding(FMargin(40.f, 18.f, 40.f, 4.f));
 
@@ -219,4 +240,16 @@ void UIoACraftingWidget::BuildDetail(UIoARecipeData* Recipe)
 	UTextBlock* Status = IoAUI::MakeText(WidgetTree, StatusText, 15, false, bCan ? IoAUI::Gold : IoAUI::TextDim);
 	Status->SetFont(FCoreStyle::GetDefaultFontStyle("Italic", 15));
 	Detail->AddChildToVerticalBox(Status)->SetHorizontalAlignment(HAlign_Center);
+}
+
+void UIoACraftingWidget::SetStation(FName InStationId, const FText& InStationName)
+{
+	if (StationId != InStationId)
+	{
+		Selected = nullptr;
+		Category.Reset();
+	}
+	StationId = InStationId;
+	StationName = InStationName;
+	RequestRefresh();
 }

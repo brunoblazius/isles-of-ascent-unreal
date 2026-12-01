@@ -111,6 +111,9 @@ private:
 	UIoAInventoryComponent* GetInventory() const;
 	bool HasBuildTool() const;
 
+	/** The hammer, or nothing for pieces built from the crafting screen. */
+	bool CanBuild(const UIoARecipeData* Recipe) const;
+
 	/** Camera trace; false if it hits nothing in range. */
 	bool TraceView(FHitResult& Hit) const;
 

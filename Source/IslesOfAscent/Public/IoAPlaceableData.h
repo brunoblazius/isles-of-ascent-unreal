@@ -68,6 +68,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	FVector LocalOffset = FVector::ZeroVector;
 
+	/** Built from the crafting screen (B) instead of the hammer menu, with no tool in hand (campfire). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
+	bool bBuildFromCrafting = false;
+
 	/** Share of the cost given back when it is taken down. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (ClampMin = 0, ClampMax = 1))
 	float RefundFraction = 0.5f;
