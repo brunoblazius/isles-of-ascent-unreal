@@ -21,7 +21,7 @@
 
 namespace
 {
-	constexpr int32 Columns = 5;
+	constexpr int32 CardColumns = 5;
 	constexpr float CardWidth = 190.f;
 	constexpr float CardHeight = 250.f;
 	constexpr float MaxListHeight = 640.f;
@@ -84,7 +84,7 @@ void UIoABuildMenuWidget::Refresh()
 		Size->SetWidthOverride(CardWidth);
 		Size->SetHeightOverride(CardHeight);
 		Size->AddChild(Button);
-		Cards->AddChildToUniformGrid(Size, Index / Columns, Index % Columns);
+		Cards->AddChildToUniformGrid(Size, Index / CardColumns, Index % CardColumns);
 	};
 
 	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
