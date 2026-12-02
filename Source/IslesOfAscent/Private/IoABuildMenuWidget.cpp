@@ -5,6 +5,8 @@
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
@@ -39,6 +41,10 @@ void UIoABuildMenuWidget::BuildTree()
 	ScreenSlot->SetAutoSize(true);
 
 	Screen->AddChildToVerticalBox(IoAUI::MakeHeader(WidgetTree, FText::FromString(TEXT("Construção")), FText::FromString(TEXT("Botão direito"))));
+	UBorder* TabPanel = IoAUI::MakePanel(WidgetTree, FMargin(16.f, 8.f));
+	Screen->AddChildToVerticalBox(TabPanel)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+	Tabs = WidgetTree->ConstructWidget<UHorizontalBox>();
+	TabPanel->SetContent(Tabs);
 	UBorder* Panel = IoAUI::MakePanel(WidgetTree, FMargin(18.f));
 	Screen->AddChildToVerticalBox(Panel)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 	// The cards scroll (mouse wheel) once there are more than fit on screen.
@@ -91,10 +97,68 @@ void UIoABuildMenuWidget::Refresh()
 	TWeakObjectPtr<UIoABuildComponent> WeakBuild = Build;
 	auto Close = [this, WeakInv] { if (WeakInv.IsValid()) WeakInv->ToggleScreen(this); };
 
-	int32 Index = 0;
+	// Unlocked constructions, then the kit pieces waiting in the bag, each under its kit's tab.
+	TArray<UIoARecipeData*> Buildable;
 	for (UIoARecipeData* Recipe : Inv->TechTree->Recipes)
 	{
-		if (!Recipe || !Recipe->Placeable || Recipe->Placeable->bBuildFromCrafting || !Recipe->Result || !Inv->IsRecipeUnlocked(Recipe))
+		if (Recipe && Recipe->Placeable && !Recipe->Placeable->bBuildFromCrafting && Recipe->Result && Inv->IsRecipeUnlocked(Recipe))
+		{
+			Buildable.Add(Recipe);
+		}
+	}
+	TArray<const UIoAItemData*> Carried;
+	for (const FIoAItemStack& Stack : Inv->GetItems())
+	{
+		const UIoARecipeData* Place = Stack.Item ? Stack.Item->PlaceRecipe.Get() : nullptr;
+		if (Place && Place->Placeable && !Place->Placeable->bBuildFromCrafting)
+		{
+			Carried.AddUnique(Stack.Item);
+		}
+	}
+
+	// Only kits with something to place get a tab; an empty current tab falls back to the first one that has.
+	struct FKitTab
+	{
+		EIoABuildKit Kit;
+		const TCHAR* Label;
+	};
+	const FKitTab KitTabs[] = {{EIoABuildKit::Thatch, TEXT("Palha")}, {EIoABuildKit::Wood, TEXT("Madeira")}, {EIoABuildKit::Other, TEXT("Outros")}};
+	auto HasPieces = [&Buildable, &Carried](EIoABuildKit Kit)
+	{
+		return Buildable.ContainsByPredicate([Kit](const UIoARecipeData* R) { return R->Placeable->Kit == Kit; })
+			|| Carried.ContainsByPredicate([Kit](const UIoAItemData* I) { return I->PlaceRecipe->Placeable->Kit == Kit; });
+	};
+	if (!HasPieces(Tab))
+	{
+		for (const FKitTab& KitTab : KitTabs)
+		{
+			if (HasPieces(KitTab.Kit))
+			{
+				Tab = KitTab.Kit;
+				break;
+			}
+		}
+	}
+	Tabs->ClearChildren();
+	for (const FKitTab& KitTab : KitTabs)
+	{
+		if (!HasPieces(KitTab.Kit))
+		{
+			continue;
+		}
+		UButton* Button = IoAUI::MakeButton(WidgetTree, KitTab.Kit == Tab);
+		Button->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(KitTab.Label), 17, true));
+		const EIoABuildKit Kit = KitTab.Kit;
+		OnClick(Button, [this, Kit] { Tab = Kit; RequestRefresh(); });
+		UHorizontalBoxSlot* TabSlot = Tabs->AddChildToHorizontalBox(Button);
+		TabSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		TabSlot->SetPadding(FMargin(6.f, 0.f));
+	}
+
+	int32 Index = 0;
+	for (UIoARecipeData* Recipe : Buildable)
+	{
+		if (Recipe->Placeable->Kit != Tab)
 		{
 			continue;
 		}
@@ -109,6 +173,18 @@ void UIoABuildMenuWidget::Refresh()
 		TWeakObjectPtr<UIoARecipeData> WeakRecipe = Recipe;
 		AddCard(Index++, IoAUI::ItemIcon(Recipe->Result), IoAUI::ItemName(Recipe->Result), FText::FromString(Cost), bAffordable,
 			Build->GetSelected() == Recipe, [WeakBuild, WeakRecipe, Close] { if (WeakBuild.IsValid()) WeakBuild->Select(WeakRecipe.Get()); Close(); });
+	}
+	// Pieces made at a workbench (wood kit) wait in the bag: each card places one of them.
+	for (const UIoAItemData* Item : Carried)
+	{
+		UIoARecipeData* Place = Item->PlaceRecipe.Get();
+		if (Place->Placeable->Kit != Tab)
+		{
+			continue;
+		}
+		TWeakObjectPtr<UIoARecipeData> WeakRecipe = Place;
+		AddCard(Index++, IoAUI::ItemIcon(Item), IoAUI::ItemName(Item), FText::Format(FText::FromString(TEXT("Na mochila: {0}")), FText::AsNumber(Inv->CountItem(Item))), true,
+			Build->GetSelected() == Place, [WeakBuild, WeakRecipe, Close] { if (WeakBuild.IsValid()) WeakBuild->Select(WeakRecipe.Get()); Close(); });
 	}
 	AddCard(Index, IoAUI::ItemIcon(Inv->GetEquipped(EIoAEquipSlot::Hand)), FText::FromString(TEXT("Desmontar")), FText::FromString(TEXT("Devolve metade\ndo material")), true,
 		Build->IsDemolishing(), [WeakBuild, Close] { if (WeakBuild.IsValid()) WeakBuild->SelectDemolish(); Close(); });

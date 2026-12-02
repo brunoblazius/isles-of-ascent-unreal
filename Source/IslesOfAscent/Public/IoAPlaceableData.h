@@ -37,7 +37,18 @@ enum class EIoASnap : uint8
 	/** Along the high edge of the sloped tile being aimed at, on top of it (ridge caps). */
 	SlopeRidge,
 	/** Under the trapdoor being aimed at, from the floor below up to its opening, stretched to fit (hand ladders). */
-	Ladder
+	Ladder,
+	/** Exactly over the piece being aimed at, which must be an OverlayOn piece (handrails on corner stairs). */
+	Overlay
+};
+
+/** Which tab of the hammer menu a piece is listed under. */
+UENUM(BlueprintType)
+enum class EIoABuildKit : uint8
+{
+	Other UMETA(DisplayName = "Outros"),
+	Thatch UMETA(DisplayName = "Palha"),
+	Wood UMETA(DisplayName = "Madeira")
 };
 
 /** What a construction recipe puts in the world and how it snaps. */
@@ -58,6 +69,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	EIoASnap Snap = EIoASnap::Free;
 
+	/** Hammer menu tab. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
+	EIoABuildKit Kit = EIoABuildKit::Other;
+
 	/** Walls: their height (where a roof sits). Floors: how far above the ground they stand. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	float Height = 250.f;
@@ -77,6 +92,10 @@ public:
 	/** Built from the crafting screen (B) instead of the hammer menu, with no tool in hand (campfire). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	bool bBuildFromCrafting = false;
+
+	/** Overlay pieces: the piece they go on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (EditCondition = "Snap == EIoASnap::Overlay"))
+	TObjectPtr<UIoAPlaceableData> OverlayOn = nullptr;
 
 	/** Share of the cost given back when it is taken down. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (ClampMin = 0, ClampMax = 1))

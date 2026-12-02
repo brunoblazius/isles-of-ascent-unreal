@@ -282,6 +282,10 @@ private:
 	UFUNCTION(Server, Reliable)
 	void Server_Interact();
 
+	/** Using a station opens the tier it unlocks, for stations built before that rule existed too. */
+	UFUNCTION(Server, Reliable)
+	void Server_UseStation(class AIoACraftingStation* Station);
+
 	UFUNCTION(Server, Reliable)
 	void Server_UseTool();
 

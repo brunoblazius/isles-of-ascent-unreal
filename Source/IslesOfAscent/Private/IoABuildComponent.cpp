@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "IoABuildMenuWidget.h"
 #include "IoABuildPiece.h"
+#include "IoACraftingStation.h"
 #include "IoADoor.h"
 #include "IoAInventoryComponent.h"
 #include "IoAPlaceableData.h"
@@ -299,7 +300,7 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 	float PieceYaw = InYaw;
 	bool bLevelledWithNeighbour = false;
 	FVector Scale = FVector::OneVector;
-	const bool bAttached = Snap == EIoASnap::SlopeEnd || Snap == EIoASnap::SlopeRidge || Snap == EIoASnap::Ladder;
+	const bool bAttached = Snap == EIoASnap::SlopeEnd || Snap == EIoASnap::SlopeRidge || Snap == EIoASnap::Ladder || Snap == EIoASnap::Overlay;
 	auto Refuse = [&](const TCHAR* Why)
 	{
 		Out = FTransform(FRotator(0.f, PieceYaw + Placeable->YawOffset, 0.f), Location);
@@ -309,8 +310,20 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 
 	if (bAttached)
 	{
-		// Fixed to the sloped tile under the cursor, in that tile's own frame (its low edge faces local +Y).
-		if (Snap == EIoASnap::Ladder)
+		// Fixed to the piece under the cursor, in that piece's own frame (a sloped tile's low edge faces local +Y).
+		if (Snap == EIoASnap::Overlay)
+		{
+			// Same place and turn as the piece under the cursor.
+			const AIoABuildPiece* Under = Cast<AIoABuildPiece>(Hit.GetActor());
+			const UIoAPlaceableData* UnderData = Under ? PlaceableOf(Under->GetRecipe()) : nullptr;
+			if (!UnderData || UnderData != Placeable->OverlayOn)
+			{
+				return Refuse(TEXT("Mire na escada certa"));
+			}
+			PieceYaw = Under->GetActorRotation().Yaw - UnderData->YawOffset;
+			Location = Under->GetActorLocation();
+		}
+		else if (Snap == EIoASnap::Ladder)
 		{
 			// Under the trapdoor: stand on the floor below and reach up to the opening.
 			const AIoATrapdoor* Hatch = Cast<AIoATrapdoor>(Hit.GetActor());
@@ -485,7 +498,48 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		}
 		if (Top == -TNumericLimits<float>::Max())
 		{
-			return Refuse(TEXT("A telha precisa de uma parede ou de outra telha embaixo"));
+			// Ramps and stairs start on the floor of their own cell (the floor nearest the cursor).
+			for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
+			{
+				const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
+				if (Other && (Other->Snap == EIoASnap::Floor || Other->Snap == EIoASnap::Ceiling) && FVector::Dist2D(It->GetActorLocation(), Location) < G * 0.2f)
+				{
+					const float FloorTop = It->GetComponentsBoundingBox().Max.Z;
+					if (Top == -TNumericLimits<float>::Max() || FMath::Abs(FloorTop - Hit.ImpactPoint.Z) < FMath::Abs(Top - Hit.ImpactPoint.Z))
+					{
+						Top = FloorTop;
+					}
+				}
+			}
+		}
+		if (Top == -TNumericLimits<float>::Max())
+		{
+			// Entrance stairs: on open ground beside a floor, the high edge meets that floor's top and the steps run
+			// down to the ground. The chosen turn is tried first, then the other three, so they face the floor.
+			for (int32 Turn = 0; Turn < 4 && Top == -TNumericLimits<float>::Max(); ++Turn)
+			{
+				const float TryYaw = PieceYaw + 90.f * Turn;
+				const FVector Uphill = -FRotator(0.f, TryYaw, 0.f).RotateVector(FVector::RightVector);
+				for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
+				{
+					const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
+					if (Other && (Other->Snap == EIoASnap::Floor || Other->Snap == EIoASnap::Ceiling)
+						&& FVector::Dist2D(It->GetActorLocation(), Location + Uphill * G) < G * 0.2f)
+					{
+						Top = It->GetComponentsBoundingBox().Max.Z - Placeable->Height;
+						PieceYaw = TryYaw;
+						break;
+					}
+				}
+			}
+			if (Top != -TNumericLimits<float>::Max() && Top < Hit.ImpactPoint.Z - 40.f)
+			{
+				return Refuse(TEXT("Piso baixo demais para esta peça: use os Degraus de Madeira na borda"));
+			}
+		}
+		if (Top == -TNumericLimits<float>::Max())
+		{
+			return Refuse(TEXT("Precisa de uma parede, um piso ou outra peça inclinada embaixo"));
 		}
 		Location.Z = Top;
 	}
@@ -745,6 +799,10 @@ void UIoABuildComponent::Server_Place_Implementation(UIoARecipeData* Recipe, FTr
 	for (const FIoAItemStack& Cost : Recipe->Ingredients)
 	{
 		Inv->RemoveItem(Cost.Item, Cost.Count);
+	}
+	if (const AIoACraftingStation* Station = Cast<AIoACraftingStation>(Piece); Station && Station->UnlocksTier > 0)
+	{
+		Inv->UnlockTier(Station->UnlocksTier);
 	}
 	Inv->AddKnowledge(Inv->PointsPerCraft);
 	Inv->PlayToolSwing();

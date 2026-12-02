@@ -1,13 +1,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IoAPlaceableData.h"
 #include "IoAScreenWidget.h"
 #include "IoABuildMenuWidget.generated.h"
 
+class UHorizontalBox;
 class UIoABuildComponent;
 class UUniformGridPanel;
 
-/** Right click with the hammer: cards for every unlocked construction with its cost, plus "Desmontar". */
+/**
+ * Right click with the hammer: a tab per kit (Palha, Madeira, Outros), each with cards for its unlocked constructions
+ * and the kit pieces in the bag, plus "Desmontar".
+ */
 UCLASS()
 class ISLESOFASCENT_API UIoABuildMenuWidget : public UIoAScreenWidget
 {
@@ -22,6 +27,12 @@ protected:
 
 private:
 	TWeakObjectPtr<UIoABuildComponent> Builder;
+
+	/** The tab being shown; kept between openings. */
+	EIoABuildKit Tab = EIoABuildKit::Thatch;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> Tabs;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUniformGridPanel> Cards;

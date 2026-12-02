@@ -28,4 +28,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Station", meta = (ClampMin = 50))
 	float Radius = 350.f;
+
+	/** Building this station opens that tier of the tech tree for its builder (0 = none). Stands in for the story unlocks for now. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Station")
+	int32 UnlocksTier = 0;
 };

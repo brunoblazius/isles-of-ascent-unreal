@@ -1072,9 +1072,21 @@ void UIoAInventoryComponent::OpenStation(AIoACraftingStation* Station)
 	{
 		return;
 	}
+	if (Station->UnlocksTier > 0 && !IsTierUnlocked(Station->UnlocksTier))
+	{
+		Server_UseStation(Station);
+	}
 	CraftingScreen->SetStation(Station->StationId, Station->DisplayName);
 	if (!CraftingScreen->IsOpen())
 	{
 		ToggleScreen(CraftingScreen);
+	}
+}
+
+void UIoAInventoryComponent::Server_UseStation_Implementation(AIoACraftingStation* Station)
+{
+	if (Station && Station->UnlocksTier > 0 && FVector::Dist(Station->GetActorLocation(), GetOwner()->GetActorLocation()) <= InteractRange + 300.f)
+	{
+		UnlockTier(Station->UnlocksTier);
 	}
 }
