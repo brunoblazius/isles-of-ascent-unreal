@@ -28,6 +28,10 @@ struct FIoAPlayerSave
 	UPROPERTY()
 	FTransform Transform;
 
+	/** The character picked on the character screen (empty until chosen). */
+	UPROPERTY()
+	FSoftObjectPath Body;
+
 	UPROPERTY()
 	TArray<FIoASavedStack> Items;
 

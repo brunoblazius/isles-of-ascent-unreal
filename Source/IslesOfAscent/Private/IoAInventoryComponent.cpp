@@ -2,12 +2,14 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "EnhancedInputComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "IoABodySelectWidget.h"
 #include "IoABuildComponent.h"
 #include "IoACraftingWidget.h"
 #include "IoAHudWidget.h"
@@ -50,6 +52,7 @@ UIoAInventoryComponent::UIoAInventoryComponent()
 	InventoryScreenClass = UIoAInventoryWidget::StaticClass();
 	CraftingScreenClass = UIoACraftingWidget::StaticClass();
 	TechTreeScreenClass = UIoATechTreeWidget::StaticClass();
+	BodySelectScreenClass = UIoABodySelectWidget::StaticClass();
 }
 
 void UIoAInventoryComponent::BeginPlay()
@@ -109,6 +112,81 @@ void UIoAInventoryComponent::RestoreSave()
 	{
 		ReadSave(*Saved);
 	}
+	if (!BodyType && !Bodies.IsEmpty())
+	{
+		Client_AskBody();
+	}
+}
+
+void UIoAInventoryComponent::RequestChooseBody(UIoABodyData* Body)
+{
+	Server_ChooseBody(Body);
+}
+
+void UIoAInventoryComponent::Server_ChooseBody_Implementation(UIoABodyData* Body)
+{
+	if (Body && Bodies.Contains(Body))
+	{
+		BodyType = Body;
+		OnRep_BodyType();
+	}
+}
+
+void UIoAInventoryComponent::Client_AskBody_Implementation()
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!PC || !PC->IsLocalController() || !BodySelectScreenClass)
+	{
+		return;
+	}
+	if (!BodySelectScreen)
+	{
+		BodySelectScreen = CreateWidget<UIoABodySelectWidget>(PC, BodySelectScreenClass);
+		BodySelectScreen->Init(this);
+		BodySelectScreen->AddToViewport(30);
+	}
+	if (!BodySelectScreen->IsOpen())
+	{
+		ToggleScreen(BodySelectScreen);
+	}
+}
+
+void UIoAInventoryComponent::OnRep_BodyType()
+{
+	ApplyBody();
+	ApplyClothing();
+	OnInventoryChanged.Broadcast();
+}
+
+void UIoAInventoryComponent::ApplyBody()
+{
+	USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName);
+	if (!Body || !BodyType || !BodyType->Mesh)
+	{
+		return;
+	}
+	// Garments of the previous body are on its skeleton: clear them before the anim classes change.
+	for (const TPair<EIoAEquipSlot, FName>& Pair : GearComponentNames)
+	{
+		if (USkeletalMeshComponent* Gear = FindMeshComponent(Pair.Value))
+		{
+			Gear->SetSkeletalMeshAsset(nullptr);
+			if (BodyType->GearAnimClass)
+			{
+				Gear->SetAnimInstanceClass(BodyType->GearAnimClass);
+			}
+		}
+	}
+	Body->SetSkeletalMeshAsset(BodyType->Mesh);
+	if (BodyType->AnimClass)
+	{
+		Body->SetAnimInstanceClass(BodyType->AnimClass);
+	}
+	Body->EmptyOverrideMaterials();
+	const TArray<FSkeletalMaterial>& Materials = BodyType->Mesh->GetMaterials();
+	TorsoSkinMaterial = Materials.IsValidIndex(TorsoSkinMaterialIndex) ? Materials[TorsoSkinMaterialIndex].MaterialInterface.Get() : nullptr;
+	AppliedMorphs.Reset();
 }
 
 void UIoAInventoryComponent::SetupLocalPlayer()
@@ -192,7 +270,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 		LocalInput->DestroyComponent();
 		LocalInput = nullptr;
 	}
-	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen})
+	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen})
 	{
 		if (Screen)
 		{
@@ -203,6 +281,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 	InventoryScreen = nullptr;
 	CraftingScreen = nullptr;
 	TechTreeScreen = nullptr;
+	BodySelectScreen = nullptr;
 }
 
 void UIoAInventoryComponent::OnInteractPressed()
@@ -261,7 +340,7 @@ void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 		return;
 	}
 	const bool bOpen = !Screen->IsOpen();
-	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen, TechTreeScreen})
+	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen})
 	{
 		if (Other && Other != Screen && Other->IsOpen())
 		{
@@ -317,6 +396,7 @@ void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	// Only the owner needs the bag; everyone needs to see the clothes.
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Items, COND_OwnerOnly);
 	DOREPLIFETIME(UIoAInventoryComponent, Equipped);
+	DOREPLIFETIME(UIoAInventoryComponent, BodyType);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Hotbar, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, KnowledgePoints, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, UnlockedRecipes, COND_OwnerOnly);
@@ -706,7 +786,7 @@ void UIoAInventoryComponent::ApplyClothing()
 		{
 			if (USkeletalMeshComponent* Gear = FindMeshComponent(*GearName))
 			{
-				Gear->SetSkeletalMeshAsset(Item ? Item->EquipMesh.Get() : nullptr);
+				Gear->SetSkeletalMeshAsset(Item ? Item->MeshFor(BodyType) : nullptr);
 			}
 		}
 		if (Item)
@@ -753,6 +833,17 @@ void UIoAInventoryComponent::ApplyClothing()
 	if (TorsoSkinMaterial && HiddenMaterial)
 	{
 		Body->SetMaterial(TorsoSkinMaterialIndex, bHideTorso ? HiddenMaterial.Get() : TorsoSkinMaterial.Get());
+	}
+	if (BodyType && BodyType->Mesh)
+	{
+		const TArray<FSkeletalMaterial>& Materials = BodyType->Mesh->GetMaterials();
+		for (const TPair<int32, TObjectPtr<UMaterialInterface>>& Covered : BodyType->TorsoCoveredMaterials)
+		{
+			if (Materials.IsValidIndex(Covered.Key))
+			{
+				Body->SetMaterial(Covered.Key, bHideTorso ? Covered.Value.Get() : Materials[Covered.Key].MaterialInterface.Get());
+			}
+		}
 	}
 }
 
@@ -981,6 +1072,7 @@ void UIoAInventoryComponent::PlayToolSwing()
 void UIoAInventoryComponent::WriteSave(FIoAPlayerSave& Out) const
 {
 	Out.Transform = GetOwner()->GetActorTransform();
+	Out.Body = FSoftObjectPath(BodyType.Get());
 	for (const FIoAItemStack& Stack : Items)
 	{
 		Out.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
@@ -1032,6 +1124,12 @@ void UIoAInventoryComponent::ReadSave(const FIoAPlayerSave& Saved)
 	for (int32 Tier : Saved.UnlockedTiers)
 	{
 		UnlockedTiers.AddUnique(Tier);
+	}
+
+	if (UIoABodyData* Body = Cast<UIoABodyData>(Load(Saved.Body)))
+	{
+		BodyType = Body;
+		ApplyBody();
 	}
 
 	GetOwner()->SetActorTransform(Saved.Transform, false, nullptr, ETeleportType::TeleportPhysics);

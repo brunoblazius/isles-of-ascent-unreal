@@ -237,6 +237,21 @@ public:
 	/** Server: restores a save record (and moves the pawn to where it was saved). */
 	void ReadSave(const FIoAPlayerSave& Saved);
 
+	/** The character this player plays (null until picked on the character screen). */
+	UFUNCTION(BlueprintPure, Category = "Clothing")
+	UIoABodyData* GetBodyType() const { return BodyType; }
+
+	/** Picks the character (from the character screen). */
+	UFUNCTION(BlueprintCallable, Category = "Clothing")
+	void RequestChooseBody(UIoABodyData* Body);
+
+	/** Characters offered on the character screen, in order. */
+	UPROPERTY(EditAnywhere, Category = "Clothing")
+	TArray<TObjectPtr<UIoABodyData>> Bodies;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSubclassOf<class UIoABodySelectWidget> BodySelectScreenClass;
+
 	UPROPERTY(EditAnywhere, Category = "Clothing")
 	FName BodyComponentName = TEXT("StylizedMesh");
 
@@ -329,6 +344,25 @@ private:
 
 	void ApplyClothing();
 	USkeletalMeshComponent* FindMeshComponent(FName Name) const;
+
+	UFUNCTION(Server, Reliable)
+	void Server_ChooseBody(UIoABodyData* Body);
+
+	/** Server to the owning client: no character picked yet, show the character screen. */
+	UFUNCTION(Client, Reliable)
+	void Client_AskBody();
+
+	UFUNCTION()
+	void OnRep_BodyType();
+
+	/** Puts BodyType's mesh and animation on the body and garment components. */
+	void ApplyBody();
+
+	UPROPERTY(ReplicatedUsing = OnRep_BodyType)
+	TObjectPtr<UIoABodyData> BodyType = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UIoABodySelectWidget> BodySelectScreen = nullptr;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Items)
 	TArray<FIoAItemStack> Items;

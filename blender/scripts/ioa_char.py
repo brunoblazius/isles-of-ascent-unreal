@@ -342,8 +342,9 @@ def heat_weights_scaled(body, tmp, factor=10.0):
     return int((W.sum(1) < 1e-4).sum())
 
 
-def legs_procedural(body, tmp, z_pelvis=(0.72, 0.88), max_x=0.25, z_top=0.95, feet=(0.11, 0.16), sigma=0.025):
+def legs_procedural(body, tmp, z_pelvis=(0.72, 0.88), max_x=0.25, z_top=0.95, feet=(0.11, 0.16), sigma=0.025, fade=0.0):
     """Partition legs/hips along the bone axes (heat weighting fails on loose cloth)."""
+    # fade > 0 blends back into the heat weights over that height below z_top (no seam at the waist).
     o = body
     TW = tmp.matrix_world
     co = np.array([tuple(v.co) for v in o.data.vertices])
@@ -367,6 +368,8 @@ def legs_procedural(body, tmp, z_pelvis=(0.72, 0.88), max_x=0.25, z_top=0.95, fe
     side = _ss(-0.025, 0.025, x)
     pel = _ss(z_pelvis[0], z_pelvis[1], z)
     f = np.where((np.abs(x) < max_x) & (z < z_top), _ss(feet[0], feet[1], z), 0.0)
+    if fade > 0:
+        f *= 1 - _ss(z_top - fade, z_top, z)
     new = {k: v * side * (1 - pel) for k, v in WL.items()}
     new.update({k: v * (1 - side) * (1 - pel) for k, v in WR.items()})
     new['pelvis'] = pel

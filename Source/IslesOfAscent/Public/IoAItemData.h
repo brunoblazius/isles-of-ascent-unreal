@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "IoABodyData.h"
 #include "IoAItemData.generated.h"
 
 class UAnimMontage;
@@ -82,6 +83,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equip", meta = (EditCondition = "EquipSlot != EIoAEquipSlot::None"))
 	TObjectPtr<USkeletalMesh> EquipMesh = nullptr;
 
+	/** The same garment made for other bodies (each on its own skeleton); bodies not listed wear EquipMesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equip", meta = (EditCondition = "EquipSlot != EIoAEquipSlot::None"))
+	TMap<TObjectPtr<UIoABodyData>, TObjectPtr<USkeletalMesh>> BodyMeshes;
+
 	/** Body morph target that tucks the skin under this garment (e.g. Fit_Torso_Pano). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equip", meta = (EditCondition = "EquipSlot != EIoAEquipSlot::None"))
 	FName BodyMorph;
@@ -111,4 +116,11 @@ public:
 	TObjectPtr<class UIoARecipeData> PlaceRecipe = nullptr;
 
 	bool IsWearable() const { return EquipSlot != EIoAEquipSlot::None && EquipSlot != EIoAEquipSlot::Count; }
+
+	/** The garment mesh for Body (EquipMesh when it has no variant of its own). */
+	USkeletalMesh* MeshFor(const UIoABodyData* Body) const
+	{
+		const TObjectPtr<USkeletalMesh>* Variant = Body ? BodyMeshes.Find(const_cast<UIoABodyData*>(Body)) : nullptr;
+		return Variant ? Variant->Get() : EquipMesh.Get();
+	}
 };
