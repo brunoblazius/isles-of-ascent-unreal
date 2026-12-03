@@ -11,8 +11,9 @@ struct FIoASavedHarvest;
 
 /**
  * Saves and restores a game world on the server: loads the slot when play begins (rebuilding the constructions),
- * hands players and the harvest manager their saved state as they appear, and saves every AutosaveSeconds
- * and when the world is torn down. One slot per map.
+ * hands players their saved position and the harvest manager its state, and saves every AutosaveSeconds
+ * and when the world is torn down. One slot per world chosen in the main menu (none while the menu shows);
+ * the characters themselves are saved apart by UIoAProfileSubsystem.
  */
 UCLASS()
 class ISLESOFASCENT_API UIoASaveSubsystem : public UWorldSubsystem
@@ -28,13 +29,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Save")
 	void SaveNow();
 
-	/** Saved progress for this pawn's player, or null for a new player. */
-	const FIoAPlayerSave* FindPlayer(const APawn* Pawn) const;
+	/** This character's record in the world (its position), or null if it never played here. */
+	const FIoAPlayerSave* FindPlayer(const FString& CharacterId) const;
 
 	/** Saved harvested instances (read once by the harvest manager). */
 	const TArray<FIoASavedHarvest>* GetHarvested() const;
-
-	static FString PlayerKey(const APawn* Pawn);
 
 	static constexpr float AutosaveSeconds = 60.f;
 

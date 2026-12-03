@@ -3,11 +3,10 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
-#include "GameFramework/PlayerState.h"
 #include "IoABuildPiece.h"
 #include "IoAHarvestManager.h"
 #include "IoAInventoryComponent.h"
+#include "IoAProfileSubsystem.h"
 #include "IoARecipeData.h"
 #include "IoASaveGame.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,32 +20,15 @@ bool UIoASaveSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 FString UIoASaveSubsystem::SlotName() const
 {
-	return FString::Printf(TEXT("IoA_%s"), *UGameplayStatics::GetCurrentLevelName(GetWorld(), true));
-}
-
-FString UIoASaveSubsystem::PlayerKey(const APawn* Pawn)
-{
-	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
-	if (!PC)
-	{
-		return FString();
-	}
-	if (PC->IsLocalController())
-	{
-		return TEXT("Host");
-	}
-	const APlayerState* State = PC->PlayerState;
-	if (State && State->GetUniqueId().IsValid())
-	{
-		return State->GetUniqueId().ToString();
-	}
-	return State ? State->GetPlayerName() : FString();
+	const UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const UIoAProfileSubsystem* Profiles = Instance ? Instance->GetSubsystem<UIoAProfileSubsystem>() : nullptr;
+	return Profiles && !Profiles->IsInMenu() ? UIoAProfileSubsystem::WorldSlot(Profiles->GetActiveWorld()) : FString();
 }
 
 void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	if (InWorld.GetNetMode() == NM_Client)
+	if (InWorld.GetNetMode() == NM_Client || SlotName().IsEmpty())
 	{
 		return;
 	}
@@ -93,10 +75,9 @@ void UIoASaveSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-const FIoAPlayerSave* UIoASaveSubsystem::FindPlayer(const APawn* Pawn) const
+const FIoAPlayerSave* UIoASaveSubsystem::FindPlayer(const FString& CharacterId) const
 {
-	const FString Key = PlayerKey(Pawn);
-	return Loaded && !Key.IsEmpty() ? Loaded->Players.FindByPredicate([&Key](const FIoAPlayerSave& P) { return P.PlayerKey == Key; }) : nullptr;
+	return Loaded && !CharacterId.IsEmpty() ? Loaded->Players.FindByPredicate([&CharacterId](const FIoAPlayerSave& P) { return P.PlayerKey == CharacterId; }) : nullptr;
 }
 
 const TArray<FIoASavedHarvest>* UIoASaveSubsystem::GetHarvested() const
@@ -107,7 +88,7 @@ const TArray<FIoASavedHarvest>* UIoASaveSubsystem::GetHarvested() const
 void UIoASaveSubsystem::SaveNow()
 {
 	UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_Client)
+	if (!World || World->GetNetMode() == NM_Client || SlotName().IsEmpty())
 	{
 		return;
 	}
@@ -118,13 +99,21 @@ void UIoASaveSubsystem::SaveNow()
 	for (TActorIterator<APawn> It(World); It; ++It)
 	{
 		const UIoAInventoryComponent* Inv = It->FindComponentByClass<UIoAInventoryComponent>();
-		const FString Key = PlayerKey(*It);
+		const FString Key = Inv ? Inv->GetCharacterId() : FString();
 		if (Inv && !Key.IsEmpty())
 		{
 			FIoAPlayerSave& Player = Save->Players.AddDefaulted_GetRef();
 			Player.PlayerKey = Key;
 			Inv->WriteSave(Player);
 			Present.Add(Key);
+		}
+		// The host's own character file is saved with the world (other players save theirs on their machine).
+		if (Inv && It->IsLocallyControlled())
+		{
+			if (UIoAProfileSubsystem* Profiles = World->GetGameInstance()->GetSubsystem<UIoAProfileSubsystem>())
+			{
+				Profiles->SaveActiveCharacter(Inv);
+			}
 		}
 	}
 	if (Loaded)

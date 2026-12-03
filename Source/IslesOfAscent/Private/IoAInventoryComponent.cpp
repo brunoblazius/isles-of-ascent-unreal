@@ -6,6 +6,7 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -16,6 +17,9 @@
 #include "IoAHarvestManager.h"
 #include "IoAInventoryWidget.h"
 #include "IoACraftingStation.h"
+#include "IoAMainMenuWidget.h"
+#include "IoAProfileSave.h"
+#include "IoAProfileSubsystem.h"
 #include "IoATechTree.h"
 #include "IoATechTreeWidget.h"
 #include "IoARecipeData.h"
@@ -24,9 +28,12 @@
 #include "IoASaveSubsystem.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarAutoPlay(TEXT("IoA.AutoPlay"), 0, TEXT("1: skip the main menu and play the last character in the last world (tests)."));
+
 	/** While a piece (or "Desmontar") is chosen, the number keys must not swap the hammer away. */
 	bool IsBuilding(const AActor* Owner)
 	{
@@ -53,6 +60,7 @@ UIoAInventoryComponent::UIoAInventoryComponent()
 	CraftingScreenClass = UIoACraftingWidget::StaticClass();
 	TechTreeScreenClass = UIoATechTreeWidget::StaticClass();
 	BodySelectScreenClass = UIoABodySelectWidget::StaticClass();
+	MainMenuClass = UIoAMainMenuWidget::StaticClass();
 }
 
 void UIoAInventoryComponent::BeginPlay()
@@ -84,6 +92,10 @@ void UIoAInventoryComponent::BeginPlay()
 
 void UIoAInventoryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (const APawn* Pawn = Cast<APawn>(GetOwner()); Pawn && Pawn->IsLocallyControlled())
+	{
+		SaveLocalCharacter();
+	}
 	TeardownLocalPlayer();
 	Super::EndPlay(EndPlayReason);
 }
@@ -99,18 +111,74 @@ void UIoAInventoryComponent::OnControllerChanged(APawn* Pawn, AController* OldCo
 	}
 }
 
+UIoAProfileSubsystem* UIoAInventoryComponent::Profiles() const
+{
+	const UGameInstance* Instance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	return Instance ? Instance->GetSubsystem<UIoAProfileSubsystem>() : nullptr;
+}
+
 void UIoAInventoryComponent::RestoreSave()
 {
 	// Only once a controller is known is it known which player this pawn belongs to.
-	if (!GetOwner()->HasAuthority() || bRestoredSave)
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!GetOwner()->HasAuthority() || bRestoredSave || !PC)
 	{
 		return;
 	}
 	bRestoredSave = true;
-	const UIoASaveSubsystem* Saves = GetWorld()->GetSubsystem<UIoASaveSubsystem>();
-	if (const FIoAPlayerSave* Saved = Saves ? Saves->FindPlayer(Cast<APawn>(GetOwner())) : nullptr)
+	// Other players bring their own character from their machine (Server_UploadCharacter).
+	const UIoAProfileSubsystem* Profile = Profiles();
+	if (PC->IsLocalController() && Profile && !Profile->IsInMenu())
 	{
-		ReadSave(*Saved);
+		if (const UIoACharacterSave* Character = Profile->GetActiveCharacter())
+		{
+			ApplyCharacter(Character->Id, Character->Data);
+		}
+	}
+}
+
+void UIoAInventoryComponent::UploadLocalCharacter()
+{
+	UIoAProfileSubsystem* Profile = Profiles();
+	if (!Profile)
+	{
+		return;
+	}
+	UIoACharacterSave* Character = Profile->GetActiveCharacter();
+	if (!Character)
+	{
+		Character = Profile->GetLastCharacter();
+		Profile->SetActiveCharacter(Character);
+	}
+	if (Character)
+	{
+		Server_UploadCharacter(Character->Id, Character->Data);
+	}
+	else if (!Bodies.IsEmpty())
+	{
+		// Nobody made on this machine yet: picking a body makes the character (RequestChooseBody).
+		Client_AskBody_Implementation();
+	}
+}
+
+void UIoAInventoryComponent::Server_UploadCharacter_Implementation(const FString& Id, const FIoAPlayerSave& Data)
+{
+	if (CharacterId.IsEmpty() && !Id.IsEmpty())
+	{
+		ApplyCharacter(Id, Data);
+	}
+}
+
+void UIoAInventoryComponent::ApplyCharacter(const FString& Id, const FIoAPlayerSave& Data)
+{
+	CharacterId = Id;
+	ReadSave(Data);
+	// Where this character stood in this world (new arrivals start at the player start).
+	const UIoASaveSubsystem* Saves = GetWorld()->GetSubsystem<UIoASaveSubsystem>();
+	if (const FIoAPlayerSave* Here = Saves ? Saves->FindPlayer(Id) : nullptr)
+	{
+		GetOwner()->SetActorTransform(Here->Transform, false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	if (!BodyType && !Bodies.IsEmpty())
 	{
@@ -118,8 +186,27 @@ void UIoAInventoryComponent::RestoreSave()
 	}
 }
 
+void UIoAInventoryComponent::SaveLocalCharacter()
+{
+	// Only once the server has applied this machine's character, so an empty pawn never overwrites it.
+	UIoAProfileSubsystem* Profile = Profiles();
+	const UIoACharacterSave* Character = Profile ? Profile->GetActiveCharacter() : nullptr;
+	if (Character && !CharacterId.IsEmpty() && CharacterId == Character->Id)
+	{
+		Profile->SaveActiveCharacter(this);
+	}
+}
+
 void UIoAInventoryComponent::RequestChooseBody(UIoABodyData* Body)
 {
+	UIoAProfileSubsystem* Profile = Profiles();
+	if (Profile && !Profile->GetActiveCharacter() && !GetOwner()->HasAuthority())
+	{
+		UIoACharacterSave* Character = Profile->CreateCharacter(Body ? Body->DisplayName.ToString() : FString(), Body);
+		Profile->SetActiveCharacter(Character);
+		Server_UploadCharacter(Character->Id, Character->Data);
+		return;
+	}
 	Server_ChooseBody(Body);
 }
 
@@ -129,6 +216,64 @@ void UIoAInventoryComponent::Server_ChooseBody_Implementation(UIoABodyData* Body
 	{
 		BodyType = Body;
 		OnRep_BodyType();
+	}
+}
+
+void UIoAInventoryComponent::PreviewCharacter(const UIoACharacterSave* Character, UIoABodyData* Body)
+{
+	// Main menu only (standalone): dress the stand-in pawn like the chosen character.
+	UIoABodyData* Wanted = Body;
+	if (Character)
+	{
+		Wanted = Cast<UIoABodyData>(Character->Data.Body.TryLoad());
+	}
+	for (int32 Index = 0; Index < Equipped.Num(); ++Index)
+	{
+		Equipped[Index] = Character && Character->Data.Equipped.IsValidIndex(Index) ? Cast<UIoAItemData>(Character->Data.Equipped[Index].TryLoad()) : nullptr;
+	}
+	if (Equipped.IsValidIndex(static_cast<int32>(EIoAEquipSlot::Hand)))
+	{
+		Equipped[static_cast<int32>(EIoAEquipSlot::Hand)] = nullptr;
+	}
+	BodyType = Wanted ? Wanted : (Bodies.IsEmpty() ? nullptr : Bodies[0].Get());
+	ApplyBody();
+	ApplyClothing();
+}
+
+void UIoAInventoryComponent::EnterMenu(APlayerController* PC)
+{
+	if (MainMenu || !MainMenuClass)
+	{
+		return;
+	}
+	// The stage: the player's pawn stands on the menu spot as the character preview, seen from the menu camera.
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("MenuPreview")))
+		{
+			GetOwner()->SetActorLocationAndRotation(It->GetActorLocation(), It->GetActorRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		else if (It->ActorHasTag(TEXT("MenuCamera")))
+		{
+			PC->SetViewTarget(*It);
+		}
+	}
+	MainMenu = CreateWidget<UIoAMainMenuWidget>(PC, MainMenuClass);
+	MainMenu->Init(this);
+	MainMenu->AddToViewport(40);
+	MainMenu->SetOpen(true);
+	PC->SetShowMouseCursor(true);
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(MainMenu->TakeWidget());
+	PC->SetInputMode(Mode);
+
+	// Tests skip the menu: IoA.AutoPlay 1 plays the last character in the last world.
+	if (CVarAutoPlay.GetValueOnGameThread() > 0)
+	{
+		if (UIoAProfileSubsystem* Profile = Profiles(); Profile && Profile->GetLastCharacter() && !Profile->GetLastWorld().IsEmpty())
+		{
+			GetWorld()->GetTimerManager().SetTimerForNextTick([Profile] { Profile->Play(Profile->GetLastCharacter(), Profile->GetLastWorld()); });
+		}
 	}
 }
 
@@ -193,10 +338,25 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
-	if (!PC || !PC->IsLocalController() || LocalInput)
+	if (!PC || !PC->IsLocalController() || LocalInput || MainMenu)
 	{
 		return;
 	}
+	// No world chosen yet on this (standalone or host) machine: the island is the main menu's backdrop.
+	UIoAProfileSubsystem* Profile = Profiles();
+	if (Profile && Profile->IsInMenu() && GetOwner()->HasAuthority())
+	{
+		EnterMenu(PC);
+		return;
+	}
+	// The menu's UI-only input mode lives on the game viewport and survives the level reload: hand input back to the game.
+	PC->SetInputMode(FInputModeGameOnly());
+	PC->SetShowMouseCursor(false);
+	if (!GetOwner()->HasAuthority())
+	{
+		UploadLocalCharacter();
+	}
+	GetWorld()->GetTimerManager().SetTimer(LocalSaveTimer, this, &UIoAInventoryComponent::SaveLocalCharacter, LocalSaveSeconds, true);
 
 	// Our own input component on top of the stack, so the character Blueprint's bindings stay untouched.
 	LocalInput = NewObject<UEnhancedInputComponent>(this, TEXT("IoAInventoryInput"));
@@ -270,7 +430,8 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 		LocalInput->DestroyComponent();
 		LocalInput = nullptr;
 	}
-	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen})
+	GetWorld()->GetTimerManager().ClearTimer(LocalSaveTimer);
+	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu})
 	{
 		if (Screen)
 		{
@@ -282,6 +443,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 	CraftingScreen = nullptr;
 	TechTreeScreen = nullptr;
 	BodySelectScreen = nullptr;
+	MainMenu = nullptr;
 }
 
 void UIoAInventoryComponent::OnInteractPressed()
@@ -397,6 +559,7 @@ void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Items, COND_OwnerOnly);
 	DOREPLIFETIME(UIoAInventoryComponent, Equipped);
 	DOREPLIFETIME(UIoAInventoryComponent, BodyType);
+	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, CharacterId, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, Hotbar, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, KnowledgePoints, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, UnlockedRecipes, COND_OwnerOnly);
@@ -1132,7 +1295,6 @@ void UIoAInventoryComponent::ReadSave(const FIoAPlayerSave& Saved)
 		ApplyBody();
 	}
 
-	GetOwner()->SetActorTransform(Saved.Transform, false, nullptr, ETeleportType::TeleportPhysics);
 	OnRep_Items();
 	OnRep_Equipped();
 	OnRep_Hotbar();

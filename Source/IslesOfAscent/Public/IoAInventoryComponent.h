@@ -4,9 +4,11 @@
 #include "Components/ActorComponent.h"
 #include "IoAHarvestManager.h"
 #include "IoAItemData.h"
+#include "IoASaveGame.h"
 #include "IoAInventoryComponent.generated.h"
 
 class AController;
+class APlayerController;
 class AIoAResourceNode;
 class APawn;
 class UAnimMontage;
@@ -14,7 +16,6 @@ class UEnhancedInputComponent;
 class UInputAction;
 class UIoACraftingWidget;
 class UIoATechTree;
-struct FIoAPlayerSave;
 class UIoATechTreeWidget;
 class UIoAHudWidget;
 class UIoAInventoryWidget;
@@ -241,9 +242,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Clothing")
 	UIoABodyData* GetBodyType() const { return BodyType; }
 
-	/** Picks the character (from the character screen). */
+	/** Picks the body (from the in-game body screen, when the character has none yet). */
 	UFUNCTION(BlueprintCallable, Category = "Clothing")
 	void RequestChooseBody(UIoABodyData* Body);
+
+	/** Server: the character file this pawn plays (key of its position in the world save). */
+	const FString& GetCharacterId() const { return CharacterId; }
+
+	/** Main menu: dresses this stand-in pawn like Character (or a bare Body when making a new one). */
+	void PreviewCharacter(const class UIoACharacterSave* Character, UIoABodyData* Body);
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSubclassOf<class UIoAMainMenuWidget> MainMenuClass;
+
+	/** How often this machine writes its character file while playing. */
+	UPROPERTY(EditAnywhere, Category = "Save")
+	float LocalSaveSeconds = 30.f;
 
 	/** Characters offered on the character screen, in order. */
 	UPROPERTY(EditAnywhere, Category = "Clothing")
@@ -347,6 +361,31 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_ChooseBody(UIoABodyData* Body);
+
+	class UIoAProfileSubsystem* Profiles() const;
+
+	/** Server: becomes this character (its bag, clothes, progress) and moves to where it stood in this world. */
+	void ApplyCharacter(const FString& Id, const FIoAPlayerSave& Data);
+
+	/** A guest's machine sends its own character to the host. */
+	void UploadLocalCharacter();
+
+	UFUNCTION(Server, Reliable)
+	void Server_UploadCharacter(const FString& Id, const FIoAPlayerSave& Data);
+
+	/** Writes this machine's character file from the replicated state. */
+	void SaveLocalCharacter();
+
+	/** Shows the main menu with this pawn as the character preview. */
+	void EnterMenu(APlayerController* PC);
+
+	UPROPERTY(Replicated)
+	FString CharacterId;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UIoAMainMenuWidget> MainMenu = nullptr;
+
+	FTimerHandle LocalSaveTimer;
 
 	/** Server to the owning client: no character picked yet, show the character screen. */
 	UFUNCTION(Client, Reliable)
