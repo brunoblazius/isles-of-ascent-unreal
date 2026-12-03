@@ -19,12 +19,14 @@
 #include "IoAHarvestManager.h"
 #include "IoAInventoryWidget.h"
 #include "IoACraftingStation.h"
+#include "IoABed.h"
 #include "IoAChest.h"
 #include "IoAChestWidget.h"
 #include "IoAMainMenuWidget.h"
 #include "IoAProfileSave.h"
 #include "IoAProfileSubsystem.h"
 #include "IoATechTree.h"
+#include "IoAVitalsComponent.h"
 #include "IoATechTreeWidget.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
@@ -182,6 +184,10 @@ void UIoAInventoryComponent::ApplyCharacter(const FString& Id, const FIoAPlayerS
 	if (const FIoAPlayerSave* Here = Saves ? Saves->FindPlayer(Id) : nullptr)
 	{
 		GetOwner()->SetActorTransform(Here->Transform, false, nullptr, ETeleportType::TeleportPhysics);
+		if (UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>())
+		{
+			Vitals->RestoreBed(Here->bHasBed, Here->BedLocation);
+		}
 	}
 	else
 	{
@@ -320,6 +326,10 @@ void UIoAInventoryComponent::EnterMenu(APlayerController* PC)
 
 void UIoAInventoryComponent::OnEscapePressed()
 {
+	if (const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>(); Vitals && Vitals->IsDead())
+	{
+		return;
+	}
 	if (OpenScreen.IsValid() && OpenScreen->IsOpen())
 	{
 		ToggleScreen(OpenScreen.Get());
@@ -567,6 +577,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 		if (AIoAChest* Chest = ChestInReach())
 		{
 			OpenChest(Chest);
+			return;
+		}
+		if (AIoABed* Bed = BedInReach())
+		{
+			Server_UseBed(Bed);
 			return;
 		}
 	}
@@ -1345,6 +1360,11 @@ void UIoAInventoryComponent::WriteSave(FIoAPlayerSave& Out) const
 {
 	Out.Transform = GetOwner()->GetActorTransform();
 	Out.Body = FSoftObjectPath(BodyType.Get());
+	if (const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>())
+	{
+		Out.bHasBed = Vitals->HasBed();
+		Out.BedLocation = Vitals->GetBedLocation();
+	}
 	for (const FIoAItemStack& Stack : Items)
 	{
 		Out.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
@@ -1542,4 +1562,44 @@ void UIoAInventoryComponent::Server_ChestMove_Implementation(AIoAChest* Chest, U
 			}
 		}
 	}
+}
+
+AIoABed* UIoAInventoryComponent::BedInReach() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoABed* Best = nullptr;
+	float BestDistance = InteractRange + 50.f;
+	for (TActorIterator<AIoABed> It(GetWorld()); It; ++It)
+	{
+		const FVector ToBed = It->GetActorLocation() - Here;
+		const float Distance = ToBed.Size2D();
+		if (It->IsPlayerBuilt() && Distance < BestDistance && (Distance < 140.f || FVector::DotProduct(Facing, ToBed.GetSafeNormal2D()) > 0.35f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+void UIoAInventoryComponent::Server_UseBed_Implementation(AIoABed* Bed)
+{
+	UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	if (!Bed || !Vitals || Vitals->IsDead() || FVector::Dist2D(Bed->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
+	{
+		return;
+	}
+	// Sleeping here: this bed is where the player wakes up after dying, and the world is saved.
+	Vitals->SetBed(Bed->GetActorLocation());
+	if (UIoASaveSubsystem* Saves = GetWorld()->GetSubsystem<UIoASaveSubsystem>())
+	{
+		Saves->SaveNow();
+	}
+	Client_Notice(FText::Format(FText::FromString(TEXT("{0}: você vai renascer aqui. Jogo salvo.")), Bed->GetDisplayName()));
 }

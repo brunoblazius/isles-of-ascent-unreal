@@ -28,6 +28,13 @@ struct FIoAPlayerSave
 	UPROPERTY()
 	FTransform Transform;
 
+	/** The bed this character respawns at in this world (world save only). */
+	UPROPERTY()
+	bool bHasBed = false;
+
+	UPROPERTY()
+	FVector BedLocation = FVector::ZeroVector;
+
 	/** The character picked on the character screen (empty until chosen). */
 	UPROPERTY()
 	FSoftObjectPath Body;

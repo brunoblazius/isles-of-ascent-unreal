@@ -14,7 +14,13 @@
 #include "IoABuildComponent.h"
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
+#include "IoABed.h"
 #include "IoAChest.h"
+#include "IoAVitalsComponent.h"
+#include "Components/ProgressBar.h"
+#include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
@@ -91,6 +97,35 @@ void UIoAHudWidget::BuildTree()
 	Hints = HintRow;
 	Place(Hints, FVector2D(0.f, 1.f), FVector2D(28.f, -24.f));
 
+	// Health always, breath while it is short (under water).
+	UVerticalBox* Vitals = WidgetTree->ConstructWidget<UVerticalBox>();
+	auto Bar = [this, Vitals](const TCHAR* Label, const FLinearColor& Color, UProgressBar*& Out) -> UWidget*
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		USizeBox* LabelBox = WidgetTree->ConstructWidget<USizeBox>();
+		LabelBox->SetWidthOverride(64.f);
+		LabelBox->AddChild(IoAUI::MakeText(WidgetTree, FText::FromString(Label), 14, true));
+		Row->AddChildToHorizontalBox(LabelBox)->SetVerticalAlignment(VAlign_Center);
+		Out = WidgetTree->ConstructWidget<UProgressBar>();
+		Out->SetFillColorAndOpacity(Color);
+		Out->SetPercent(1.f);
+		USizeBox* BarBox = WidgetTree->ConstructWidget<USizeBox>();
+		BarBox->SetWidthOverride(220.f);
+		BarBox->SetHeightOverride(14.f);
+		BarBox->AddChild(Out);
+		Row->AddChildToHorizontalBox(BarBox)->SetVerticalAlignment(VAlign_Center);
+		Vitals->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 3.f));
+		return Row;
+	};
+	UProgressBar* HealthOut = nullptr;
+	UProgressBar* BreathOut = nullptr;
+	Bar(TEXT("Vida"), FLinearColor(0.75f, 0.12f, 0.08f, 1.f), HealthOut);
+	BreathRow = Bar(TEXT("Fôlego"), FLinearColor(0.2f, 0.55f, 0.95f, 1.f), BreathOut);
+	HealthBar = HealthOut;
+	BreathBar = BreathOut;
+	BreathRow->SetVisibility(ESlateVisibility::Collapsed);
+	Place(Vitals, FVector2D(0.f, 1.f), FVector2D(28.f, -64.f));
+
 	HotbarRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Place(HotbarRow, FVector2D(0.5f, 1.f), FVector2D(0.f, -20.f));
 	RefreshHotbar();
@@ -151,6 +186,13 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 
 	const UIoAInventoryComponent* Inv = Inventory.Get();
+	if (const UIoAVitalsComponent* Vitals = Inv ? Inv->GetOwner()->FindComponentByClass<UIoAVitalsComponent>() : nullptr; Vitals && HealthBar)
+	{
+		HealthBar->SetPercent(Vitals->GetHealth() / Vitals->MaxHealth);
+		BreathBar->SetPercent(Vitals->GetBreath() / Vitals->MaxBreath);
+		const bool bShowBreath = Vitals->IsUnderwater() || Vitals->GetBreath() < Vitals->MaxBreath - 0.05f;
+		BreathRow->SetVisibility(bShowBreath ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 
 	// Building takes over the prompt: what the click will build or take down, or why it cannot.
 	const UIoABuildComponent* Build = Inv ? Inv->GetOwner()->FindComponentByClass<UIoABuildComponent>() : nullptr;
@@ -191,6 +233,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Usar {0}")), Station->DisplayName));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoABed* Bed = Inv && !bPanelOpen ? Inv->BedInReach() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Dormir na {0} (renascer aqui e salvar)")), Bed->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

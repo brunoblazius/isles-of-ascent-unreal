@@ -22,8 +22,8 @@
 
 namespace
 {
-	constexpr int32 Columns = 4;
-	constexpr float Cell = 76.f;
+	constexpr int32 ChestColumns = 4;
+	constexpr float ChestCell = 76.f;
 }
 
 void UIoAChestWidget::SetChest(AIoAChest* InChest)
@@ -130,10 +130,10 @@ void UIoAChestWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FIoAItemSta
 			CellWidget = Empty;
 		}
 		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-		Size->SetWidthOverride(Cell);
-		Size->SetHeightOverride(Cell);
+		Size->SetWidthOverride(ChestCell);
+		Size->SetHeightOverride(ChestCell);
 		Size->AddChild(CellWidget);
-		Grid->AddChildToUniformGrid(Size, Index / Columns, Index % Columns);
+		Grid->AddChildToUniformGrid(Size, Index / ChestColumns, Index % ChestColumns);
 	}
 }
 

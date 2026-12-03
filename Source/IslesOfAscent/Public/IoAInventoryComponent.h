@@ -252,6 +252,9 @@ public:
 	/** Pause menu "Sair": saves, then leaves this game for the main menu. */
 	void ReturnToMenu();
 
+	/** The bed the player is next to and facing, if any (E sleeps: respawn point + save). */
+	class AIoABed* BedInReach() const;
+
 	/** The chest the player is next to and facing, if any (E opens it). */
 	class AIoAChest* ChestInReach() const;
 
@@ -397,6 +400,9 @@ private:
 	void OnEscapePressed();
 
 	void OpenChest(class AIoAChest* Chest);
+
+	UFUNCTION(Server, Reliable)
+	void Server_UseBed(class AIoABed* Bed);
 
 	UFUNCTION(Server, Reliable)
 	void Server_ChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest);

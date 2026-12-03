@@ -70,4 +70,13 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UHorizontalBox> HotbarRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UProgressBar> HealthBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UProgressBar> BreathBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> BreathRow;
 };
