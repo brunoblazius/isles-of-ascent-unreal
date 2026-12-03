@@ -7,6 +7,7 @@
 #include "IoASaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "Engine/Engine.h"
 
 namespace
 {
@@ -17,6 +18,11 @@ namespace
 void UIoAProfileSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().AddUObject(this, &UIoAProfileSubsystem::HandleNetworkFailure);
+		GEngine->OnTravelFailure().AddUObject(this, &UIoAProfileSubsystem::HandleTravelFailure);
+	}
 	Index = Cast<UIoAProfileIndex>(UGameplayStatics::LoadGameFromSlot(IndexSlot, 0));
 	if (!Index)
 	{
@@ -117,6 +123,7 @@ void UIoAProfileSubsystem::Play(UIoACharacterSave* Character, const FString& Wor
 	}
 	ActiveCharacter = Character;
 	ActiveWorld = World;
+	bInGame = true;
 	Character->LastWorld = World;
 	Character->LastPlayed = FDateTime::Now();
 	UGameplayStatics::SaveGameToSlot(Character, CharacterSlot(Character->Id), 0);
@@ -154,7 +161,7 @@ FString UIoAProfileSubsystem::CharacterSlot(const FString& Id)
 
 void UIoAProfileSubsystem::SaveActiveCharacter(const UIoAInventoryComponent* Inventory)
 {
-	if (!ActiveCharacter || !Inventory || IsInMenu())
+	if (!ActiveCharacter || !Inventory || !bInGame)
 	{
 		return;
 	}
@@ -182,4 +189,66 @@ int32 UIoAProfileSubsystem::Stage(const UIoACharacterSave* Character)
 void UIoAProfileSubsystem::SaveIndex()
 {
 	UGameplayStatics::SaveGameToSlot(Index, IndexSlot, 0);
+}
+
+void UIoAProfileSubsystem::Join(UIoACharacterSave* Character, const FString& Address)
+{
+	const FString Host = Address.TrimStartAndEnd();
+	if (!Character || Host.IsEmpty())
+	{
+		return;
+	}
+	ActiveCharacter = Character;
+	ActiveWorld.Reset();
+	bInGame = true;
+	Index->LastCharacter = Character->Id;
+	Index->LastAddress = Host;
+	SaveIndex();
+	// The host decides the world; this machine only brings its character (sent once the pawn is ours).
+	UGameplayStatics::OpenLevel(this, FName(*Host), true);
+}
+
+void UIoAProfileSubsystem::ReturnToMenu()
+{
+	LeaveGame(FString());
+	UGameplayStatics::OpenLevel(this, FName(*FPackageName::ObjectPathToPackageName(UGameMapsSettings::GetGameDefaultMap())), true);
+}
+
+void UIoAProfileSubsystem::LeaveGame(const FString& Reason)
+{
+	bInGame = false;
+	ActiveWorld.Reset();
+	if (!Reason.IsEmpty())
+	{
+		LastError = Reason;
+	}
+}
+
+void UIoAProfileSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Message)
+{
+	// The engine falls back to the default map, which shows the menu once we are no longer "in game".
+	if (bInGame && ActiveWorld.IsEmpty())
+	{
+		LeaveGame(TEXT("A conexão com o jogo do anfitrião foi perdida."));
+	}
+}
+
+void UIoAProfileSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Message)
+{
+	if (bInGame && ActiveWorld.IsEmpty())
+	{
+		LeaveGame(TEXT("Não foi possível entrar no jogo nesse endereço."));
+	}
+}
+
+FString UIoAProfileSubsystem::TakeLastError()
+{
+	FString Error = MoveTemp(LastError);
+	LastError.Reset();
+	return Error;
+}
+
+FString UIoAProfileSubsystem::GetLastAddress() const
+{
+	return Index->LastAddress.IsEmpty() ? TEXT("127.0.0.1") : Index->LastAddress;
 }

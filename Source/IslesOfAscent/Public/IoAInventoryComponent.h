@@ -249,6 +249,9 @@ public:
 	/** Server: the character file this pawn plays (key of its position in the world save). */
 	const FString& GetCharacterId() const { return CharacterId; }
 
+	/** Pause menu "Sair": saves, then leaves this game for the main menu. */
+	void ReturnToMenu();
+
 	/** Main menu: dresses this stand-in pawn like Character (or a bare Body when making a new one). */
 	void PreviewCharacter(const class UIoACharacterSave* Character, UIoABodyData* Body);
 
@@ -378,6 +381,14 @@ private:
 
 	/** Shows the main menu with this pawn as the character preview. */
 	void EnterMenu(APlayerController* PC);
+
+	void OnEscapePressed();
+
+	/** The screen currently in front (closed first by ESC). */
+	TWeakObjectPtr<UIoAScreenWidget> OpenScreen;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UInputComponent> EscapeInput = nullptr;
 
 	UPROPERTY(Replicated)
 	FString CharacterId;

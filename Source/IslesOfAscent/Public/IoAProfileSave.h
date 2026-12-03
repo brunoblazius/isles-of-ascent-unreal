@@ -48,4 +48,8 @@ public:
 
 	UPROPERTY()
 	FString LastWorld;
+
+	/** Address last typed to join a friend. */
+	UPROPERTY()
+	FString LastAddress;
 };

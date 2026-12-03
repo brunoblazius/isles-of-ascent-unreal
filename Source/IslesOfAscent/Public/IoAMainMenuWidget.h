@@ -17,6 +17,10 @@ class ISLESOFASCENT_API UIoAMainMenuWidget : public UIoAScreenWidget
 {
 	GENERATED_BODY()
 
+public:
+	/** In game (ESC): continue, settings, leave to the main menu. */
+	void SetPauseMode() { bPauseMode = true; Page = EPage::Pause; }
+
 protected:
 	virtual void BuildTree() override;
 	virtual void Refresh() override;
@@ -28,7 +32,8 @@ private:
 		Characters,
 		NewCharacter,
 		NewWorld,
-		Settings
+		Settings,
+		Pause
 	};
 
 	void BuildMain();
@@ -36,10 +41,21 @@ private:
 	void BuildNewCharacter();
 	void BuildNewWorld();
 	void BuildSettings();
+	void BuildPause();
 	void Go(EPage Next);
 	void UpdatePreview();
 
 	EPage Page = EPage::Main;
+
+	bool bPauseMode = false;
+
+	/** The character list is choosing who joins a friend's game (address field) instead of who plays a world. */
+	bool bJoinMode = false;
+
+	FText TypedAddress;
+
+	/** Shown once on the main page (lost connection, host not found). */
+	FString Error;
 
 	/** World the character list will play in. */
 	FString World;
@@ -54,4 +70,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEditableTextBox> NameBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEditableTextBox> AddressBox;
 };

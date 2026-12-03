@@ -8,7 +8,9 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "EngineUtils.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerController.h"
 #include "IoABodySelectWidget.h"
 #include "IoABuildComponent.h"
@@ -180,6 +182,32 @@ void UIoAInventoryComponent::ApplyCharacter(const FString& Id, const FIoAPlayerS
 	{
 		GetOwner()->SetActorTransform(Here->Transform, false, nullptr, ETeleportType::TeleportPhysics);
 	}
+	else
+	{
+		// First time in this world: beside the player start, on the ground, a step away from whoever is there
+		// (the game mode may have placed a guest at the world origin, under the island, when the start looked occupied).
+		for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+		{
+			int32 Others = 0;
+			for (TActorIterator<APawn> Pawn(GetWorld()); Pawn; ++Pawn)
+			{
+				Others += *Pawn != GetOwner() ? 1 : 0;
+			}
+			const FVector Spot = It->GetActorLocation() + FRotator(0.f, 70.f * Others, 0.f).RotateVector(FVector(Others > 0 ? 220.f : 0.f, 0.f, 0.f));
+			FHitResult Ground;
+			FCollisionQueryParams Params;
+			Params.AddIgnoredActor(GetOwner());
+			float HalfHeight = 96.f;
+			if (const ACharacter* Character = Cast<ACharacter>(GetOwner()))
+			{
+				HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			}
+			const bool bHit = GetWorld()->LineTraceSingleByChannel(Ground, Spot + FVector(0.f, 0.f, 2000.f), Spot - FVector(0.f, 0.f, 2000.f), ECC_Visibility, Params);
+			const FVector Where = bHit ? Ground.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 5.f) : It->GetActorLocation();
+			GetOwner()->SetActorLocationAndRotation(Where, FRotator(0.f, It->GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			break;
+		}
+	}
 	if (!BodyType && !Bodies.IsEmpty())
 	{
 		Client_AskBody();
@@ -267,13 +295,69 @@ void UIoAInventoryComponent::EnterMenu(APlayerController* PC)
 	Mode.SetWidgetToFocus(MainMenu->TakeWidget());
 	PC->SetInputMode(Mode);
 
-	// Tests skip the menu: IoA.AutoPlay 1 plays the last character in the last world.
-	if (CVarAutoPlay.GetValueOnGameThread() > 0)
+	// Tests skip the menu: IoA.AutoPlay 1 (or -IoAAutoPlay) plays the last character in the last world;
+	// -IoAJoin=<address> joins that host with a guest character (a second window on the same machine).
+	UIoAProfileSubsystem* Profile = Profiles();
+	FString JoinAddress;
+	static bool bCommandLineUsed = false;
+	const bool bFirstMenu = !bCommandLineUsed;
+	bCommandLineUsed = true;
+	if (Profile && bFirstMenu && FParse::Value(FCommandLine::Get(), TEXT("IoAJoin="), JoinAddress))
 	{
-		if (UIoAProfileSubsystem* Profile = Profiles(); Profile && Profile->GetLastCharacter() && !Profile->GetLastWorld().IsEmpty())
+		const TObjectPtr<UIoACharacterSave>* Guest = Profile->GetCharacters().FindByPredicate([](const UIoACharacterSave* C) { return C->Name == TEXT("Convidado"); });
+		UIoACharacterSave* Character = Guest ? Guest->Get() : Profile->CreateCharacter(TEXT("Convidado"), Bodies.IsEmpty() ? nullptr : Bodies.Last().Get());
+		GetWorld()->GetTimerManager().SetTimerForNextTick([Profile, Character, JoinAddress] { Profile->Join(Character, JoinAddress); });
+	}
+	else if (Profile && (CVarAutoPlay.GetValueOnGameThread() > 0 || (bFirstMenu && FParse::Param(FCommandLine::Get(), TEXT("IoAAutoPlay")))))
+	{
+		if (Profile->GetLastCharacter() && !Profile->GetLastWorld().IsEmpty())
 		{
 			GetWorld()->GetTimerManager().SetTimerForNextTick([Profile] { Profile->Play(Profile->GetLastCharacter(), Profile->GetLastWorld()); });
 		}
+	}
+}
+
+void UIoAInventoryComponent::OnEscapePressed()
+{
+	if (OpenScreen.IsValid() && OpenScreen->IsOpen())
+	{
+		ToggleScreen(OpenScreen.Get());
+		return;
+	}
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!PC || !MainMenuClass)
+	{
+		return;
+	}
+	if (!MainMenu)
+	{
+		MainMenu = CreateWidget<UIoAMainMenuWidget>(PC, MainMenuClass);
+		MainMenu->SetPauseMode();
+		MainMenu->Init(this);
+		MainMenu->AddToViewport(40);
+	}
+	MainMenu->SetPauseMode();
+	ToggleScreen(MainMenu);
+}
+
+void UIoAInventoryComponent::ReturnToMenu()
+{
+	// Save while this world and character are still the active ones.
+	if (GetOwner()->HasAuthority())
+	{
+		if (UIoASaveSubsystem* Saves = GetWorld()->GetSubsystem<UIoASaveSubsystem>())
+		{
+			Saves->SaveNow();
+		}
+	}
+	else
+	{
+		SaveLocalCharacter();
+	}
+	if (UIoAProfileSubsystem* Profile = Profiles())
+	{
+		Profile->ReturnToMenu();
 	}
 }
 
@@ -389,6 +473,11 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 		LocalInput->BindAction(CraftingAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::ToggleCraftingScreen);
 	}
 	PC->PushInputComponent(LocalInput);
+	// ESC: closes the screen in front, or opens the pause menu (a plain key binding; Enhanced Input components refuse those).
+	EscapeInput = NewObject<UInputComponent>(this, TEXT("IoAEscapeInput"));
+	EscapeInput->RegisterComponent();
+	EscapeInput->BindKey(EKeys::Escape, IE_Pressed, this, &UIoAInventoryComponent::OnEscapePressed);
+	PC->PushInputComponent(EscapeInput);
 
 	if (HudClass)
 	{
@@ -429,6 +518,18 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 		}
 		LocalInput->DestroyComponent();
 		LocalInput = nullptr;
+	}
+	if (EscapeInput)
+	{
+		if (const APawn* Pawn = Cast<APawn>(GetOwner()))
+		{
+			if (APlayerController* PC = Cast<APlayerController>(Pawn->GetController()))
+			{
+				PC->PopInputComponent(EscapeInput);
+			}
+		}
+		EscapeInput->DestroyComponent();
+		EscapeInput = nullptr;
 	}
 	GetWorld()->GetTimerManager().ClearTimer(LocalSaveTimer);
 	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu})
@@ -502,7 +603,7 @@ void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 		return;
 	}
 	const bool bOpen = !Screen->IsOpen();
-	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen})
+	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu, OpenScreen.Get()})
 	{
 		if (Other && Other != Screen && Other->IsOpen())
 		{
@@ -510,6 +611,7 @@ void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 		}
 	}
 	Screen->SetOpen(bOpen);
+	OpenScreen = bOpen ? Screen : nullptr;
 	if (Hud)
 	{
 		Hud->SetPanelOpen(bOpen);

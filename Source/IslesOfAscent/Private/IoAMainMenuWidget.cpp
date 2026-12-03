@@ -115,6 +115,10 @@ void UIoAMainMenuWidget::Go(EPage Next)
 	{
 		TypedName = NameBox->GetText();
 	}
+	if (AddressBox)
+	{
+		TypedAddress = AddressBox->GetText();
+	}
 	if (Next != Page && (Next == EPage::NewCharacter || Next == EPage::NewWorld))
 	{
 		TypedName = FText::GetEmpty();
@@ -127,7 +131,7 @@ void UIoAMainMenuWidget::UpdatePreview()
 {
 	UIoAInventoryComponent* Inv = Inventory.Get();
 	UIoAProfileSubsystem* Profiles = GetGameInstance() ? GetGameInstance()->GetSubsystem<UIoAProfileSubsystem>() : nullptr;
-	if (!Inv || !Profiles)
+	if (!Inv || !Profiles || bPauseMode)
 	{
 		return;
 	}
@@ -150,6 +154,7 @@ void UIoAMainMenuWidget::Refresh()
 	Actions.Reset();
 	Content->ClearChildren();
 	NameBox = nullptr;
+	AddressBox = nullptr;
 
 	// Dark green fading to the right behind the column, like the panels in game.
 	UImage* Backdrop = WidgetTree->ConstructWidget<UImage>();
@@ -162,7 +167,7 @@ void UIoAMainMenuWidget::Refresh()
 	}
 	UCanvasPanelSlot* BackSlot = Content->AddChildToCanvas(Backdrop);
 	BackSlot->SetAnchors(FAnchors(0.f, 0.f, 0.f, 1.f));
-	BackSlot->SetOffsets(FMargin(0.f, 0.f, Page == EPage::Main ? 900.f : 1100.f, 0.f));
+	BackSlot->SetOffsets(FMargin(0.f, 0.f, (Page == EPage::Main || Page == EPage::Pause) ? 900.f : 1100.f, 0.f));
 
 	switch (Page)
 	{
@@ -171,6 +176,7 @@ void UIoAMainMenuWidget::Refresh()
 	case EPage::NewCharacter: BuildNewCharacter(); break;
 	case EPage::NewWorld: BuildNewWorld(); break;
 	case EPage::Settings: BuildSettings(); break;
+	case EPage::Pause: BuildPause(); break;
 	}
 	UpdatePreview();
 }
@@ -184,7 +190,7 @@ void UIoAMainMenuWidget::BuildMain()
 	ColumnSlot->SetPosition(FVector2D(90.f, 90.f));
 	ColumnSlot->SetAutoSize(true);
 
-	Column->AddChildToVerticalBox(Logo(WidgetTree, 64))->SetPadding(FMargin(10.f, 0.f, 0.f, 60.f));
+	Column->AddChildToVerticalBox(Logo(WidgetTree, bPauseMode ? 40 : 64))->SetPadding(FMargin(10.f, 0.f, 0.f, bPauseMode ? 40.f : 60.f));
 
 	struct FEntry
 	{
@@ -194,10 +200,20 @@ void UIoAMainMenuWidget::BuildMain()
 	};
 	const bool bHasWorld = Profiles && !Profiles->GetWorlds().IsEmpty();
 	TArray<FEntry> Entries;
-	Entries.Add({TEXT("Continuar jogo salvo"), bHasWorld, [this, Profiles] { World = Profiles->GetLastWorld(); Go(EPage::Characters); }});
-	Entries.Add({TEXT("Novo mundo"), true, [this] { Go(EPage::NewWorld); }});
-	Entries.Add({TEXT("Configurações"), true, [this] { Go(EPage::Settings); }});
-	Entries.Add({TEXT("Sair"), true, [this] { UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false); }});
+	if (bPauseMode)
+	{
+		Entries.Add({TEXT("Continuar"), true, [this] { if (UIoAInventoryComponent* Inv = Inventory.Get()) Inv->ToggleScreen(this); }});
+		Entries.Add({TEXT("Configurações"), true, [this] { Go(EPage::Settings); }});
+		Entries.Add({TEXT("Sair"), true, [this] { if (UIoAInventoryComponent* Inv = Inventory.Get()) Inv->ReturnToMenu(); }});
+	}
+	else
+	{
+		Entries.Add({TEXT("Continuar jogo salvo"), bHasWorld, [this, Profiles] { World = Profiles->GetLastWorld(); bJoinMode = false; Go(EPage::Characters); }});
+		Entries.Add({TEXT("Novo mundo"), true, [this] { bJoinMode = false; Go(EPage::NewWorld); }});
+		Entries.Add({TEXT("Entrar em jogo"), true, [this] { bJoinMode = true; Go(EPage::Characters); }});
+		Entries.Add({TEXT("Configurações"), true, [this] { Go(EPage::Settings); }});
+		Entries.Add({TEXT("Sair"), true, [this] { UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false); }});
+	}
 	bool bFirst = true;
 	for (FEntry& Entry : Entries)
 	{
@@ -221,6 +237,24 @@ void UIoAMainMenuWidget::BuildMain()
 		Column->AddChildToVerticalBox(Size)->SetPadding(FMargin(0.f, 6.f));
 		bFirst &= !Entry.bEnabled;
 	}
+
+	// Why the last game ended (lost connection, host not found).
+	if (Profiles && !bPauseMode)
+	{
+		const FString Latest = Profiles->TakeLastError();
+		Error = Latest.IsEmpty() ? Error : Latest;
+	}
+	if (!Error.IsEmpty() && !bPauseMode)
+	{
+		UTextBlock* Notice = IoAUI::MakeText(WidgetTree, Txt(Error), 20, true, FLinearColor(1.f, 0.55f, 0.45f, 1.f));
+		Notice->SetAutoWrapText(true);
+		Column->AddChildToVerticalBox(Notice)->SetPadding(FMargin(18.f, 24.f, 0.f, 0.f));
+	}
+}
+
+void UIoAMainMenuWidget::BuildPause()
+{
+	BuildMain();
 }
 
 void UIoAMainMenuWidget::BuildCharacters()
@@ -254,11 +288,30 @@ void UIoAMainMenuWidget::BuildCharacters()
 	Column->AddChildToVerticalBox(Logo(WidgetTree, 30))->SetPadding(FMargin(0.f, 0.f, 0.f, 50.f));
 	Column->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, Txt(TEXT("Selecionar personagem")), 40, true, Cream))->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 
-	// World these characters will play in (cycles when there are several).
+	// World these characters will play in (cycles when there are several), or the host to join.
 	UHorizontalBox* WorldRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	if (bJoinMode)
+	{
+		WorldRow->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, Txt(TEXT("Endereço do anfitrião")), 20, false, IoAUI::Text))->SetVerticalAlignment(VAlign_Center);
+		AddressBox = WidgetTree->ConstructWidget<UEditableTextBox>();
+		FEditableTextBoxStyle Style = AddressBox->GetWidgetStyle();
+		const FSlateBrush Field = IoAUI::RoundedBrush(IoAUI::CellFill, IoAUI::GoldDim, 8.f, 1.5f);
+		const FSlateBrush FieldActive = IoAUI::RoundedBrush(IoAUI::CellHover, IoAUI::Gold, 8.f, 2.f);
+		Style.SetBackgroundImageNormal(Field).SetBackgroundImageHovered(FieldActive).SetBackgroundImageFocused(FieldActive);
+		Style.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 20)).SetForegroundColor(FSlateColor(Cream)).SetPadding(FMargin(12.f, 6.f));
+		AddressBox->SetWidgetStyle(Style);
+		AddressBox->SetHintText(Txt(TEXT("ex.: 192.168.0.10")));
+		AddressBox->SetText(TypedAddress.IsEmpty() ? Txt(Profiles->GetLastAddress()) : TypedAddress);
+		UHorizontalBoxSlot* FieldSlot = WorldRow->AddChildToHorizontalBox(AddressBox);
+		FieldSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		FieldSlot->SetPadding(FMargin(14.f, 0.f, 0.f, 0.f));
+	}
+	else
+	{
+		WorldRow->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, FText::Format(Txt(TEXT("Mundo: {0}")), Txt(World)), 20, false, IoAUI::TextDim))->SetVerticalAlignment(VAlign_Center);
+	}
 	const TArray<FString>& Worlds = Profiles->GetWorlds();
-	WorldRow->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, FText::Format(Txt(TEXT("Mundo: {0}")), Txt(World)), 20, false, IoAUI::TextDim))->SetVerticalAlignment(VAlign_Center);
-	if (Worlds.Num() > 1)
+	if (!bJoinMode && Worlds.Num() > 1)
 	{
 		for (const int32 Step : {-1, 1})
 		{
@@ -310,9 +363,19 @@ void UIoAMainMenuWidget::BuildCharacters()
 	OnClick(Back, [this] { Go(EPage::Main); });
 	Buttons->AddChildToHorizontalBox(Back);
 	UButton* Play = PrimaryButton(WidgetTree);
-	Play->SetContent(IoAUI::MakeText(WidgetTree, FText::Format(Txt(TEXT("▶  Jogar com {0}")), Txt(Selected ? Selected->Name : FString())), 26, true, DarkText));
-	Play->SetIsEnabled(Selected != nullptr && !World.IsEmpty());
-	OnClick(Play, [this, Profiles] { Profiles->Play(Profiles->FindCharacter(SelectedCharacter), World); });
+	Play->SetContent(IoAUI::MakeText(WidgetTree, FText::Format(Txt(bJoinMode ? TEXT("▶  Entrar com {0}") : TEXT("▶  Jogar com {0}")), Txt(Selected ? Selected->Name : FString())), 26, true, DarkText));
+	Play->SetIsEnabled(Selected != nullptr && (bJoinMode || !World.IsEmpty()));
+	OnClick(Play, [this, Profiles]
+	{
+		if (bJoinMode)
+		{
+			Profiles->Join(Profiles->FindCharacter(SelectedCharacter), AddressBox ? AddressBox->GetText().ToString() : FString());
+		}
+		else
+		{
+			Profiles->Play(Profiles->FindCharacter(SelectedCharacter), World);
+		}
+	});
 	Buttons->AddChildToHorizontalBox(Play)->SetPadding(FMargin(24.f, 0.f, 0.f, 0.f));
 	Column->AddChildToVerticalBox(Buttons)->SetPadding(FMargin(0.f, 24.f, 0.f, 0.f));
 }
@@ -497,6 +560,6 @@ void UIoAMainMenuWidget::BuildSettings()
 	}
 	UButton* Back = SecondaryButton(WidgetTree);
 	Back->SetContent(IoAUI::MakeText(WidgetTree, Txt(TEXT("Voltar")), 24, true, Cream));
-	OnClick(Back, [this] { Go(EPage::Main); });
+	OnClick(Back, [this] { Go(bPauseMode ? EPage::Pause : EPage::Main); });
 	Box->AddChildToVerticalBox(Back)->SetHorizontalAlignment(HAlign_Left);
 }

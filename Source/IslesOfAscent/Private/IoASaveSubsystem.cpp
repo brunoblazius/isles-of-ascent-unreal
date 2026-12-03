@@ -22,7 +22,7 @@ FString UIoASaveSubsystem::SlotName() const
 {
 	const UGameInstance* Instance = GetWorld()->GetGameInstance();
 	const UIoAProfileSubsystem* Profiles = Instance ? Instance->GetSubsystem<UIoAProfileSubsystem>() : nullptr;
-	return Profiles && !Profiles->IsInMenu() ? UIoAProfileSubsystem::WorldSlot(Profiles->GetActiveWorld()) : FString();
+	return Profiles && !Profiles->GetActiveWorld().IsEmpty() ? UIoAProfileSubsystem::WorldSlot(Profiles->GetActiveWorld()) : FString();
 }
 
 void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)

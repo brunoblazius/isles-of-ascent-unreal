@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Engine/EngineBaseTypes.h"
 #include "IoAProfileSubsystem.generated.h"
 
 class UIoABodyData;
@@ -36,8 +37,19 @@ public:
 	/** Starts playing: remembers the choice and reloads the island with that world. */
 	void Play(UIoACharacterSave* Character, const FString& World);
 
-	/** No world chosen yet: the island is showing the main menu. */
-	bool IsInMenu() const { return ActiveWorld.IsEmpty(); }
+	/** Not playing yet (or back from a game): the island is showing the main menu. */
+	bool IsInMenu() const { return !bInGame; }
+
+	/** Joins a friend's game (host address, e.g. 192.168.0.10) with this character. */
+	void Join(UIoACharacterSave* Character, const FString& Address);
+
+	/** Leaves the game for the main menu (save first: the world and character are no longer active afterwards). */
+	void ReturnToMenu();
+
+	/** Why the last game ended unexpectedly (lost connection, host not found); shown once by the menu. */
+	FString TakeLastError();
+
+	FString GetLastAddress() const;
 
 	UIoACharacterSave* GetActiveCharacter() const { return ActiveCharacter; }
 
@@ -70,4 +82,12 @@ private:
 	TObjectPtr<UIoACharacterSave> ActiveCharacter = nullptr;
 
 	FString ActiveWorld;
+
+	bool bInGame = false;
+
+	FString LastError;
+
+	void HandleNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Message);
+	void HandleTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Message);
+	void LeaveGame(const FString& Reason);
 };
