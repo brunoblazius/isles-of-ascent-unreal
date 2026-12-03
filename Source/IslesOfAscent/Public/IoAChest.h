@@ -1,0 +1,49 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "IoABuildPiece.h"
+#include "IoAItemData.h"
+#include "IoAChest.generated.h"
+
+DECLARE_MULTICAST_DELEGATE(FIoAChestChanged);
+
+/**
+ * A built container (straw or wooden chest). Its slots come from the placeable's StorageSlots; the contents
+ * replicate to everyone and are saved with the world. Players move items in and out through their inventory
+ * component (server RPCs), so the chest itself needs no owner.
+ */
+UCLASS()
+class ISLESOFASCENT_API AIoAChest : public AIoABuildPiece
+{
+	GENERATED_BODY()
+
+public:
+	const TArray<FIoAItemStack>& GetItems() const { return Items; }
+
+	int32 GetCapacity() const;
+
+	/** Chest name for its screen (the item it was built from). */
+	FText GetDisplayName() const;
+
+	/** Server only. Adds as many as fit; returns how many were added. */
+	int32 AddItem(UIoAItemData* Item, int32 Count);
+
+	/** Server only. Removes up to Count; returns how many were removed. */
+	int32 RemoveItem(const UIoAItemData* Item, int32 Count);
+
+	/** Server only (loading a world). */
+	void SetItems(const TArray<FIoAItemStack>& InItems);
+
+	/** Fires on every machine when the contents change. */
+	FIoAChestChanged OnChanged;
+
+protected:
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+	UFUNCTION()
+	void OnRep_Items();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Items)
+	TArray<FIoAItemStack> Items;
+};

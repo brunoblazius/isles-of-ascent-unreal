@@ -4,8 +4,10 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "IoABuildPiece.h"
+#include "IoAChest.h"
 #include "IoAHarvestManager.h"
 #include "IoAInventoryComponent.h"
+#include "IoAProfileSave.h"
 #include "IoAProfileSubsystem.h"
 #include "IoARecipeData.h"
 #include "IoASaveGame.h"
@@ -51,6 +53,18 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			if (AIoABuildPiece* Piece = InWorld.SpawnActor<AIoABuildPiece>(Class, Saved.Transform, Params))
 			{
 				Piece->Setup(Recipe);
+				if (AIoAChest* Chest = Cast<AIoAChest>(Piece))
+				{
+					TArray<FIoAItemStack> Contents;
+					for (const FIoASavedStack& Stack : Saved.Items)
+					{
+						if (UIoAItemData* Item = Cast<UIoAItemData>(Stack.Item.TryLoad()))
+						{
+							Contents.Add({Item, Stack.Count});
+						}
+					}
+					Chest->SetItems(Contents);
+				}
 			}
 		}
 	}
@@ -108,12 +122,11 @@ void UIoASaveSubsystem::SaveNow()
 			Present.Add(Key);
 		}
 		// The host's own character file is saved with the world (other players save theirs on their machine).
-		if (Inv && It->IsLocallyControlled())
+		// (Matched by id: during teardown the pawn has already lost its controller.)
+		UIoAProfileSubsystem* Profiles = World->GetGameInstance()->GetSubsystem<UIoAProfileSubsystem>();
+		if (Inv && Profiles && Profiles->GetActiveCharacter() && Inv->GetCharacterId() == Profiles->GetActiveCharacter()->Id)
 		{
-			if (UIoAProfileSubsystem* Profiles = World->GetGameInstance()->GetSubsystem<UIoAProfileSubsystem>())
-			{
-				Profiles->SaveActiveCharacter(Inv);
-			}
+			Profiles->SaveActiveCharacter(Inv);
 		}
 	}
 	if (Loaded)
@@ -131,7 +144,14 @@ void UIoASaveSubsystem::SaveNow()
 	{
 		if (It->IsPlayerBuilt())
 		{
-			Save->Pieces.Add({FSoftObjectPath(It->GetRecipe()), It->GetActorTransform()});
+			FIoASavedPiece& Saved = Save->Pieces.Add_GetRef({FSoftObjectPath(It->GetRecipe()), It->GetActorTransform()});
+			if (const AIoAChest* Chest = Cast<AIoAChest>(*It))
+			{
+				for (const FIoAItemStack& Stack : Chest->GetItems())
+				{
+					Saved.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
+				}
+			}
 		}
 	}
 	if (const AIoAHarvestManager* Manager = AIoAHarvestManager::Get(World))

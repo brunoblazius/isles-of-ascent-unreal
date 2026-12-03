@@ -63,6 +63,10 @@ struct FIoASavedPiece
 
 	UPROPERTY()
 	FTransform Transform;
+
+	/** Contents, for chests. */
+	UPROPERTY()
+	TArray<FIoASavedStack> Items;
 };
 
 /** A used-up scattered instance and how long until it grows back. */

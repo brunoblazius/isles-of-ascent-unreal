@@ -252,6 +252,18 @@ public:
 	/** Pause menu "Sair": saves, then leaves this game for the main menu. */
 	void ReturnToMenu();
 
+	/** The chest the player is next to and facing, if any (E opens it). */
+	class AIoAChest* ChestInReach() const;
+
+	/** Chest screen: moves up to Count of Item out of the chest (bFromChest) or into it. */
+	void RequestChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest);
+
+	/** Server: shows a message on this player's screen. */
+	void SendNotice(const FText& Message) { Client_Notice(Message); }
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSubclassOf<class UIoAChestWidget> ChestScreenClass;
+
 	/** Main menu: dresses this stand-in pawn like Character (or a bare Body when making a new one). */
 	void PreviewCharacter(const class UIoACharacterSave* Character, UIoABodyData* Body);
 
@@ -383,6 +395,14 @@ private:
 	void EnterMenu(APlayerController* PC);
 
 	void OnEscapePressed();
+
+	void OpenChest(class AIoAChest* Chest);
+
+	UFUNCTION(Server, Reliable)
+	void Server_ChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest);
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UIoAChestWidget> ChestScreen = nullptr;
 
 	/** The screen currently in front (closed first by ESC). */
 	TWeakObjectPtr<UIoAScreenWidget> OpenScreen;

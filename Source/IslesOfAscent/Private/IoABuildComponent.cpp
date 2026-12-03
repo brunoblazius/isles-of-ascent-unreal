@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "IoABuildMenuWidget.h"
 #include "IoABuildPiece.h"
+#include "IoAChest.h"
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
 #include "IoAInventoryComponent.h"
@@ -815,6 +816,19 @@ void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
 	if (!Inv || !Recipe || !HasBuildTool() || FVector::Dist2D(Piece->GetActorLocation(), GetOwner()->GetActorLocation()) > Reach + 100.f)
 	{
 		return;
+	}
+	// A chest is emptied into the bag first; one whose contents do not fit stays up.
+	if (AIoAChest* Chest = Cast<AIoAChest>(Piece); Chest && Chest->GetItems().Num() > 0)
+	{
+		for (const FIoAItemStack& Stack : TArray<FIoAItemStack>(Chest->GetItems()))
+		{
+			Chest->RemoveItem(Stack.Item, Inv->AddItem(Stack.Item, Stack.Count));
+		}
+		if (Chest->GetItems().Num() > 0)
+		{
+			Inv->SendNotice(FText::FromString(TEXT("A mochila não tem espaço para o que está no baú")));
+			return;
+		}
 	}
 	const float Refund = PlaceableOf(Recipe) ? PlaceableOf(Recipe)->RefundFraction : 0.5f;
 	for (const FIoAItemStack& Cost : Recipe->Ingredients)

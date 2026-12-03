@@ -19,6 +19,8 @@
 #include "IoAHarvestManager.h"
 #include "IoAInventoryWidget.h"
 #include "IoACraftingStation.h"
+#include "IoAChest.h"
+#include "IoAChestWidget.h"
 #include "IoAMainMenuWidget.h"
 #include "IoAProfileSave.h"
 #include "IoAProfileSubsystem.h"
@@ -63,6 +65,7 @@ UIoAInventoryComponent::UIoAInventoryComponent()
 	TechTreeScreenClass = UIoATechTreeWidget::StaticClass();
 	BodySelectScreenClass = UIoABodySelectWidget::StaticClass();
 	MainMenuClass = UIoAMainMenuWidget::StaticClass();
+	ChestScreenClass = UIoAChestWidget::StaticClass();
 }
 
 void UIoAInventoryComponent::BeginPlay()
@@ -94,10 +97,8 @@ void UIoAInventoryComponent::BeginPlay()
 
 void UIoAInventoryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (const APawn* Pawn = Cast<APawn>(GetOwner()); Pawn && Pawn->IsLocallyControlled())
-	{
-		SaveLocalCharacter();
-	}
+	// Only the pawn holding this machine's character saves it (checked by id: the controller may already be gone).
+	SaveLocalCharacter();
 	TeardownLocalPlayer();
 	Super::EndPlay(EndPlayReason);
 }
@@ -532,7 +533,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 		EscapeInput = nullptr;
 	}
 	GetWorld()->GetTimerManager().ClearTimer(LocalSaveTimer);
-	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu})
+	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu, ChestScreen})
 	{
 		if (Screen)
 		{
@@ -545,6 +546,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 	TechTreeScreen = nullptr;
 	BodySelectScreen = nullptr;
 	MainMenu = nullptr;
+	ChestScreen = nullptr;
 }
 
 void UIoAInventoryComponent::OnInteractPressed()
@@ -560,6 +562,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 		if (AIoACraftingStation* Station = StationInReach())
 		{
 			OpenStation(Station);
+			return;
+		}
+		if (AIoAChest* Chest = ChestInReach())
+		{
+			OpenChest(Chest);
 			return;
 		}
 	}
@@ -603,7 +610,7 @@ void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 		return;
 	}
 	const bool bOpen = !Screen->IsOpen();
-	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu, OpenScreen.Get()})
+	for (UIoAScreenWidget* Other : TArray<UIoAScreenWidget*>{InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu, ChestScreen, OpenScreen.Get()})
 	{
 		if (Other && Other != Screen && Other->IsOpen())
 		{
@@ -1450,5 +1457,89 @@ void UIoAInventoryComponent::Server_UseStation_Implementation(AIoACraftingStatio
 	if (Station && Station->UnlocksTier > 0 && FVector::Dist(Station->GetActorLocation(), GetOwner()->GetActorLocation()) <= InteractRange + 300.f)
 	{
 		UnlockTier(Station->UnlocksTier);
+	}
+}
+
+AIoAChest* UIoAInventoryComponent::ChestInReach() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoAChest* Best = nullptr;
+	float BestDistance = InteractRange + 50.f;
+	for (TActorIterator<AIoAChest> It(GetWorld()); It; ++It)
+	{
+		const FVector ToChest = It->GetActorLocation() - Here;
+		const float Distance = ToChest.Size2D();
+		if (It->IsPlayerBuilt() && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToChest.GetSafeNormal2D()) > 0.35f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+void UIoAInventoryComponent::OpenChest(AIoAChest* Chest)
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!Chest || !PC || !ChestScreenClass)
+	{
+		return;
+	}
+	if (!ChestScreen)
+	{
+		ChestScreen = CreateWidget<UIoAChestWidget>(PC, ChestScreenClass);
+		ChestScreen->Init(this);
+		ChestScreen->AddToViewport(20);
+	}
+	ChestScreen->SetChest(Chest);
+	if (!ChestScreen->IsOpen())
+	{
+		ToggleScreen(ChestScreen);
+	}
+}
+
+void UIoAInventoryComponent::RequestChestMove(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest)
+{
+	Server_ChestMove(Chest, Item, Count, bFromChest);
+}
+
+void UIoAInventoryComponent::Server_ChestMove_Implementation(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest)
+{
+	if (!Chest || !Item || Count <= 0 || FVector::Dist2D(Chest->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
+	{
+		return;
+	}
+	if (bFromChest)
+	{
+		int32 InChest = 0;
+		for (const FIoAItemStack& Stack : Chest->GetItems())
+		{
+			InChest += Stack.Item == Item ? Stack.Count : 0;
+		}
+		const int32 Available = FMath::Min(Count, InChest);
+		const int32 Added = AddItem(Item, Available);
+		Chest->RemoveItem(Item, Added);
+	}
+	else
+	{
+		const int32 Owned = FMath::Min(Count, CountItem(Item));
+		const int32 Stored = Chest->AddItem(Item, Owned);
+		RemoveItem(Item, Stored);
+		// An item that left the bag cannot stay in the hand or on the body.
+		for (int32 Index = 0; Index < Equipped.Num(); ++Index)
+		{
+			if (Equipped[Index] == Item && CountItem(Item) == 0)
+			{
+				Equipped[Index] = nullptr;
+				OnRep_Equipped();
+			}
+		}
 	}
 }

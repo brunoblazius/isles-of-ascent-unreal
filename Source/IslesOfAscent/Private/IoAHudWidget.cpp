@@ -14,6 +14,7 @@
 #include "IoABuildComponent.h"
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
+#include "IoAChest.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
@@ -190,6 +191,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Usar {0}")), Station->DisplayName));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoAChest* Chest = Inv && !bPanelOpen ? Inv->ChestInReach() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Abrir {0}")), Chest->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

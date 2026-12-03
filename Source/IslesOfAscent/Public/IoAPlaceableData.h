@@ -66,6 +66,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	TSubclassOf<AIoABuildPiece> PieceClass;
 
+	/** Containers (PieceClass = AIoAChest): how many item slots they hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (ClampMin = 0))
+	int32 StorageSlots = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	EIoASnap Snap = EIoASnap::Free;
 
