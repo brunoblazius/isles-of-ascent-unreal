@@ -24,6 +24,7 @@
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
+#include "IoASaveFiles.h"
 #include "IoAUIStyle.h"
 
 void UIoAHudWidget::Init(UIoAInventoryComponent* InInventory)
@@ -125,6 +126,14 @@ void UIoAHudWidget::BuildTree()
 	BreathBar = BreathOut;
 	BreathRow->SetVisibility(ESlateVisibility::Collapsed);
 	Place(Vitals, FVector2D(0.f, 1.f), FVector2D(28.f, -64.f));
+
+	// Test saves: whatever is done here stays in the Teste_ copies, not in the player's world.
+	if (IoASaveFiles::IsTestMode())
+	{
+		UBorder* TestPanel = IoAUI::MakePanel(WidgetTree, FMargin(14.f, 6.f), 8.f);
+		TestPanel->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("MODO TESTE: nada daqui é salvo no seu mundo")), 15, true, IoAUI::Gold));
+		Place(TestPanel, FVector2D(0.5f, 0.f), FVector2D(0.f, 16.f));
+	}
 
 	HotbarRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Place(HotbarRow, FVector2D(0.5f, 1.f), FVector2D(0.f, -20.f));

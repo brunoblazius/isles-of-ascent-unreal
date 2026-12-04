@@ -8,6 +8,7 @@
 #include "IoAHarvestManager.h"
 #include "IoAInventoryComponent.h"
 #include "IoAProfileSave.h"
+#include "IoASaveFiles.h"
 #include "IoAProfileSubsystem.h"
 #include "IoARecipeData.h"
 #include "IoASaveGame.h"
@@ -35,7 +36,7 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		return;
 	}
 
-	Loaded = Cast<UIoASaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName(), 0));
+	Loaded = Cast<UIoASaveGame>(IoASaveFiles::Load(SlotName()));
 	if (Loaded)
 	{
 		// Rebuild what players built; plain pieces take their mesh from the recipe in Setup.
@@ -159,6 +160,7 @@ void UIoASaveSubsystem::SaveNow()
 		Manager->WriteSave(Save->Harvested);
 	}
 
-	UGameplayStatics::SaveGameToSlot(Save, SlotName(), 0);
+	// Leaving the world always keeps a backup of what was built in this session.
+	IoASaveFiles::Save(Save, SlotName(), bSavedOnTearDown);
 	Loaded = Save;
 }

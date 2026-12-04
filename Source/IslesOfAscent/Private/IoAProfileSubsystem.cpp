@@ -4,6 +4,7 @@
 #include "IoABodyData.h"
 #include "IoAInventoryComponent.h"
 #include "IoAProfileSave.h"
+#include "IoASaveFiles.h"
 #include "IoASaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
@@ -23,7 +24,8 @@ void UIoAProfileSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		GEngine->OnNetworkFailure().AddUObject(this, &UIoAProfileSubsystem::HandleNetworkFailure);
 		GEngine->OnTravelFailure().AddUObject(this, &UIoAProfileSubsystem::HandleTravelFailure);
 	}
-	Index = Cast<UIoAProfileIndex>(UGameplayStatics::LoadGameFromSlot(IndexSlot, 0));
+	IoASaveFiles::BeginSession();
+	Index = Cast<UIoAProfileIndex>(IoASaveFiles::Load(IndexSlot));
 	if (!Index)
 	{
 		Index = Cast<UIoAProfileIndex>(UGameplayStatics::CreateSaveGameObject(UIoAProfileIndex::StaticClass()));
@@ -31,7 +33,7 @@ void UIoAProfileSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	for (const FString& Id : Index->Characters)
 	{
-		if (UIoACharacterSave* Character = Cast<UIoACharacterSave>(UGameplayStatics::LoadGameFromSlot(CharacterSlot(Id), 0)))
+		if (UIoACharacterSave* Character = Cast<UIoACharacterSave>(IoASaveFiles::Load(CharacterSlot(Id))))
 		{
 			Characters.Add(Character);
 		}
@@ -43,7 +45,7 @@ void UIoAProfileSubsystem::MigrateOldSave()
 	// Before characters and worlds were separate, each map had one save holding both: it becomes the first world,
 	// and the host's progress in it becomes a character. The old file is left untouched.
 	const FString OldSlot = TEXT("IoA_") + FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(UGameMapsSettings::GetGameDefaultMap()));
-	UIoASaveGame* Old = Cast<UIoASaveGame>(UGameplayStatics::LoadGameFromSlot(OldSlot, 0));
+	UIoASaveGame* Old = Cast<UIoASaveGame>(IoASaveFiles::Load(OldSlot));
 	if (!Old)
 	{
 		return;
@@ -56,11 +58,11 @@ void UIoAProfileSubsystem::MigrateOldSave()
 		Character->Data = *Host;
 		Character->Data.PlayerKey = Character->Id;
 		Character->LastWorld = World;
-		UGameplayStatics::SaveGameToSlot(Character, CharacterSlot(Character->Id), 0);
+		IoASaveFiles::Save(Character, CharacterSlot(Character->Id));
 		Host->PlayerKey = Character->Id;
 		Index->LastCharacter = Character->Id;
 	}
-	UGameplayStatics::SaveGameToSlot(Old, WorldSlot(World), 0);
+	IoASaveFiles::Save(Old, WorldSlot(World));
 	Index->LastWorld = World;
 	SaveIndex();
 }
@@ -95,7 +97,7 @@ UIoACharacterSave* UIoAProfileSubsystem::CreateCharacter(const FString& Name, UI
 	Character->Data.PlayerKey = Character->Id;
 	Character->Data.Body = FSoftObjectPath(Body);
 	Character->LastPlayed = FDateTime::Now();
-	UGameplayStatics::SaveGameToSlot(Character, CharacterSlot(Character->Id), 0);
+	IoASaveFiles::Save(Character, CharacterSlot(Character->Id));
 	Characters.Add(Character);
 	Index->Characters.Add(Character->Id);
 	SaveIndex();
@@ -126,7 +128,7 @@ void UIoAProfileSubsystem::Play(UIoACharacterSave* Character, const FString& Wor
 	bInGame = true;
 	Character->LastWorld = World;
 	Character->LastPlayed = FDateTime::Now();
-	UGameplayStatics::SaveGameToSlot(Character, CharacterSlot(Character->Id), 0);
+	IoASaveFiles::Save(Character, CharacterSlot(Character->Id));
 	Index->LastCharacter = Character->Id;
 	Index->LastWorld = World;
 	SaveIndex();
@@ -170,7 +172,7 @@ void UIoAProfileSubsystem::SaveActiveCharacter(const UIoAInventoryComponent* Inv
 	Data.PlayerKey = ActiveCharacter->Id;
 	ActiveCharacter->Data = MoveTemp(Data);
 	ActiveCharacter->LastPlayed = FDateTime::Now();
-	UGameplayStatics::SaveGameToSlot(ActiveCharacter, CharacterSlot(ActiveCharacter->Id), 0);
+	IoASaveFiles::Save(ActiveCharacter, CharacterSlot(ActiveCharacter->Id));
 }
 
 int32 UIoAProfileSubsystem::Stage(const UIoACharacterSave* Character)
@@ -188,7 +190,7 @@ int32 UIoAProfileSubsystem::Stage(const UIoACharacterSave* Character)
 
 void UIoAProfileSubsystem::SaveIndex()
 {
-	UGameplayStatics::SaveGameToSlot(Index, IndexSlot, 0);
+	IoASaveFiles::Save(Index, IndexSlot);
 }
 
 void UIoAProfileSubsystem::Join(UIoACharacterSave* Character, const FString& Address)
