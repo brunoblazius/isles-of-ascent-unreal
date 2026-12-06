@@ -258,6 +258,9 @@ public:
 	/** The chest the player is next to and facing, if any (E opens it). */
 	class AIoAChest* ChestInReach() const;
 
+	/** The animal next to the player and in front, alive or a carcass (a swing hits a live one, E skins a dead one). */
+	class AIoAAnimal* AnimalInReach(bool bDead, float Reach) const;
+
 	/** Chest screen: moves up to Count of Item out of the chest (bFromChest) or into it. */
 	void RequestChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest);
 
@@ -405,6 +408,9 @@ private:
 	void Server_UseBed(class AIoABed* Bed);
 
 	UFUNCTION(Server, Reliable)
+	void Server_Skin(class AIoAAnimal* Animal);
+
+	UFUNCTION(Server, Reliable)
 	void Server_ChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest);
 
 	UPROPERTY(Transient)
@@ -474,6 +480,13 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> HeldComponent = nullptr;
+
+	/** Puts a tool back in its carry grip after a swing that used another. */
+	FTimerHandle GripTimer;
+
+	/** The mannequin's own locomotion, restored when a tool with its own (HeldLocomotionAnim) is put away. */
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> DefaultLocomotionAnim;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> LocalInput = nullptr;

@@ -107,6 +107,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	TObjectPtr<UAnimMontage> UseMontage = nullptr;
 
+	/** While UseMontage plays, HeldMesh sits at UseHoldOffset instead (a spear gripped in both hands to thrust). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	bool bUseHoldWhenUsing = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "bUseHoldWhenUsing"))
+	FTransform UseHoldOffset;
+
+	/** While held, the body's hands follow the animation (fingers close on the shaft) instead of the fixed fists. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	bool bAnimatedHands = false;
+
+	/** Locomotion (idle, walk, run) of the hidden mannequin while held, e.g. holding a spear; none keeps the default. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	TSubclassOf<UAnimInstance> HeldLocomotionAnim;
+
+	/** Damage a swing does to an animal in front (0: this tool does not hurt animals). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand", ClampMin = 0))
+	float AttackDamage = 0.f;
+
+	/** How far a swing reaches an animal (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand", ClampMin = 0))
+	float AttackReach = 200.f;
+
 	/** In the hand, opens the build menu (right click) and places pieces (left click). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bIsBuildTool = false;

@@ -47,6 +47,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SidekickCharacterTool",
+			"Enabled": true
+		},
+		{
 			"Name": "SkeletalMerging",
 			"Enabled": true
 		},

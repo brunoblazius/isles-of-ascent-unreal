@@ -1,0 +1,5 @@
+{
+  "enabledPlugins": {
+    "claude-memory@anthropic-plugin-directory": true
+  }
+}

@@ -20,6 +20,7 @@
 #include "IoAInventoryWidget.h"
 #include "IoACraftingStation.h"
 #include "IoABed.h"
+#include "IoAAnimal.h"
 #include "IoAChest.h"
 #include "IoAChestWidget.h"
 #include "IoAMainMenuWidget.h"
@@ -584,6 +585,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 			Server_UseBed(Bed);
 			return;
 		}
+		if (AIoAAnimal* Carcass = AnimalInReach(true, InteractRange + 80.f))
+		{
+			Server_Skin(Carcass);
+			return;
+		}
 	}
 	RequestInteract();
 }
@@ -659,9 +665,25 @@ void UIoAInventoryComponent::ToggleScreen(UIoAScreenWidget* Screen)
 
 void UIoAInventoryComponent::Multicast_PlayHarvest_Implementation(UAnimMontage* Montage)
 {
-	if (ACharacter* Character = Cast<ACharacter>(GetOwner()); Character && Montage)
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!Character || !Montage)
 	{
-		Character->PlayAnimMontage(Montage);
+		return;
+	}
+	const float Length = Character->PlayAnimMontage(Montage);
+	// Some tools change grip for the swing (both hands on a spear) and go back to the carry grip after it.
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	if (Tool && Tool->bUseHoldWhenUsing && HeldComponent && Montage == Tool->UseMontage)
+	{
+		HeldComponent->SetRelativeTransform(Tool->UseHoldOffset);
+		TWeakObjectPtr<const UIoAItemData> WeakTool = Tool;
+		GetWorld()->GetTimerManager().SetTimer(GripTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakTool]
+		{
+			if (HeldComponent && WeakTool.IsValid() && GetEquipped(EIoAEquipSlot::Hand) == WeakTool.Get())
+			{
+				HeldComponent->SetRelativeTransform(WeakTool->HoldOffset);
+			}
+		}), FMath::Max(Length, 0.05f), false);
 	}
 }
 
@@ -879,8 +901,13 @@ bool UIoAInventoryComponent::RequestUseTool()
 	{
 		return false;
 	}
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
 	FIoAHarvestTarget Target;
-	if (FindTarget(true, Target))
+	if (const AIoAAnimal* Prey = Tool->AttackDamage > 0.f ? AnimalInReach(false, Tool->AttackReach) : nullptr)
+	{
+		FaceLocation(Prey->GetActorLocation());
+	}
+	else if (FindTarget(true, Target))
 	{
 		FaceLocation(Target.Location);
 	}
@@ -967,6 +994,26 @@ void UIoAInventoryComponent::Server_UseTool_Implementation()
 		return;
 	}
 	LastActionTime = Now;
+
+	// An animal in reach takes the swing (weapons only); the hit lands with the swing.
+	if (AIoAAnimal* Prey = Tool->AttackDamage > 0.f ? AnimalInReach(false, Tool->AttackReach) : nullptr)
+	{
+		FaceLocation(Prey->GetActorLocation());
+		TWeakObjectPtr<AIoAAnimal> WeakPrey = Prey;
+		const float Damage = Tool->AttackDamage;
+		const float Reach = Tool->AttackReach;
+		FTimerHandle Timer;
+		GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, WeakPrey, Damage, Reach]
+		{
+			AIoAAnimal* Hit = WeakPrey.Get();
+			if (Hit && FVector::Dist2D(Hit->GetActorLocation(), GetOwner()->GetActorLocation()) <= Reach + 120.f)
+			{
+				Hit->TakeHit(Damage, GetOwner());
+			}
+		}), ToolImpactDelay, false);
+		Multicast_PlayHarvest(Tool->UseMontage ? Tool->UseMontage.Get() : HarvestMontage.Get());
+		return;
+	}
 
 	// Always swing; only a target that wants this tool gives anything.
 	FIoAHarvestTarget Target;
@@ -1102,9 +1149,52 @@ void UIoAInventoryComponent::ApplyClothing()
 	}
 	if (HeldComponent)
 	{
+		// Weapons animated for the mannequin (spear pack) ride on the hidden mannequin's hand, where their animations
+		// put it; the stylized body's hand turns differently from pose to pose.
+		const ACharacter* Character = Cast<ACharacter>(GetOwner());
+		USceneComponent* Hand = Tool && Tool->bAnimatedHands && Character && Character->GetMesh() ? Character->GetMesh() : Body;
+		if (HeldComponent->GetAttachParent() != Hand)
+		{
+			HeldComponent->AttachToComponent(Hand, FAttachmentTransformRules::KeepRelativeTransform, HandBoneName);
+		}
 		HeldComponent->SetStaticMesh(Tool ? Tool->HeldMesh.Get() : nullptr);
 		HeldComponent->SetRelativeTransform(Tool ? Tool->HoldOffset : FTransform::Identity);
 		HeldComponent->SetVisibility(Tool != nullptr);
+	}
+	// A weapon held in both hands needs the animation's hands (fingers on the shaft, turned wrists), not the fists.
+	if (BodyType)
+	{
+		TSubclassOf<UAnimInstance> WantedAnim = Tool && Tool->bAnimatedHands && BodyType->HandsAnimClass ? BodyType->HandsAnimClass : BodyType->AnimClass;
+		// Finger-only variants for the male base mesh. Other equipment retains its original animation.
+		const bool bWoodcutting = Tool && Tool->GetPathName() == TEXT("/Game/IoA/Items/DA_Item_Machado_Pedra.DA_Item_Machado_Pedra");
+		if ((!Tool || bWoodcutting) && BodyType->GetPathName() == TEXT("/Game/IoA/Characters/Modular/DA_Body_M.DA_Body_M"))
+		{
+			const TCHAR* PosePath = bWoodcutting
+				? TEXT("/Game/IoA/Characters/Modular/Base_M/HandPoses/ABP_M_WoodcuttingIdle.ABP_M_WoodcuttingIdle_C")
+				: TEXT("/Game/IoA/Characters/Modular/Base_M/HandPoses/ABP_M_FreeHands.ABP_M_FreeHands_C");
+			if (UClass* PoseClass = LoadClass<UAnimInstance>(nullptr, PosePath))
+			{
+				WantedAnim = PoseClass;
+			}
+		}
+		if (WantedAnim && Body->GetAnimClass() != WantedAnim)
+		{
+			Body->SetAnimInstanceClass(WantedAnim);
+		}
+	}
+	// The hidden mannequin drives the body: some tools bring their own idle/walk/run (spear held ready).
+	if (const ACharacter* Character = Cast<ACharacter>(GetOwner()); Character && Character->GetMesh())
+	{
+		USkeletalMeshComponent* Leader = Character->GetMesh();
+		if (!DefaultLocomotionAnim)
+		{
+			DefaultLocomotionAnim = Leader->GetAnimClass();
+		}
+		const TSubclassOf<UAnimInstance> WantedLocomotion = Tool && Tool->HeldLocomotionAnim ? Tool->HeldLocomotionAnim : DefaultLocomotionAnim;
+		if (WantedLocomotion && Leader->GetAnimClass() != WantedLocomotion)
+		{
+			Leader->SetAnimInstanceClass(WantedLocomotion);
+		}
 	}
 
 	for (const FName& Morph : AppliedMorphs.Difference(Morphs))
@@ -1586,6 +1676,45 @@ AIoABed* UIoAInventoryComponent::BedInReach() const
 		}
 	}
 	return Best;
+}
+
+AIoAAnimal* UIoAInventoryComponent::AnimalInReach(bool bDead, float Reach) const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoAAnimal* Best = nullptr;
+	float BestDistance = Reach;
+	for (TActorIterator<AIoAAnimal> It(GetWorld()); It; ++It)
+	{
+		// Measured to the body's edge, so a long animal can be reached from its side.
+		const FVector ToAnimal = It->GetActorLocation() - Here;
+		const float Distance = ToAnimal.Size2D() - It->GetSimpleCollisionRadius();
+		if (It->IsDead() == bDead && Distance < BestDistance && (Distance < 60.f || FVector::DotProduct(Facing, ToAnimal.GetSafeNormal2D()) > 0.4f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+void UIoAInventoryComponent::Server_Skin_Implementation(AIoAAnimal* Animal)
+{
+	if (!Animal || !Animal->IsDead() || FVector::Dist2D(Animal->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
+	{
+		return;
+	}
+	const FText Name = Animal->GetDisplayName();
+	if (Animal->Skin(this))
+	{
+		AddKnowledge(PointsPerHarvest);
+		Client_Notice(FText::Format(FText::FromString(TEXT("{0} esfolado")), Name));
+	}
 }
 
 void UIoAInventoryComponent::Server_UseBed_Implementation(AIoABed* Bed)

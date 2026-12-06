@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
 	TSubclassOf<UAnimInstance> AnimClass;
 
+	/** The same retarget with the hands and fingers taken from the animation instead of the fixed fists (holding a weapon). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
+	TSubclassOf<UAnimInstance> HandsAnimClass;
+
 	/** Copies the body's pose onto the worn garments (on this body's skeleton). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
 	TSubclassOf<UAnimInstance> GearAnimClass;

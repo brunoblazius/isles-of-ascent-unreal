@@ -1,0 +1,86 @@
+{
+	"FileVersion": 3,
+	"Version": 50,
+	"VersionName": "0.5.0",
+	"FriendlyName": "Sidekick Character Creator Plugin",
+	"Description": "Synty Sidekick Character tool, allows for the customizing and merging of parts into a single character.",
+	"Category": "Other",
+	"CreatedBy": "Synty Studios",
+	"CreatedByURL": "https://syntystore.com/",
+	"DocsURL": "https://drive.google.com/file/d/1gUENEbGESr5lqW1iU58nkwMRjxqik58L/view?usp=sharing",
+	"MarketplaceURL": "https://syntystore.com/",
+	"SupportURL": "https://syntystore.com/pages/contact",
+	"EngineVersion": "5.8.0",
+	"CanContainContent": true,
+	"IsBetaVersion": true,
+	"Installed": true,
+	"Modules": [
+		{
+			"Name": "SidekickCharacterTool",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Mac"
+			]
+		},
+		{
+			"Name": "SyntySqliteCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Mac"
+			]
+		},
+		{
+			"Name": "SKCharacter",
+			"Type": "Runtime",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [
+				"Win64",
+				"Mac"
+			]
+		},
+		{
+			"Name": "SKCharacterEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [
+				"Win64",
+				"Mac"
+			]
+		},
+		{
+			"Name": "SKMerger",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [
+				"Win64",
+				"Mac"
+			]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "SQLiteCore",
+			"Enabled": true
+		},
+		{
+			"Name": "SQLiteSupport",
+			"Enabled": true
+		},
+		{
+			"Name": "SkeletalMerging",
+			"Enabled": true
+		},
+		{
+			"Name": "MeshModelingToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "SkeletalMeshModelingTools",
+			"Enabled": true
+		}
+	]
+}

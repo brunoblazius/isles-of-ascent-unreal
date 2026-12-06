@@ -15,6 +15,7 @@
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
 #include "IoABed.h"
+#include "IoAAnimal.h"
 #include "IoAChest.h"
 #include "IoAVitalsComponent.h"
 #include "Components/ProgressBar.h"
@@ -251,6 +252,25 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Dormir na {0} (renascer aqui e salvar)")), Bed->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoAAnimal* Carcass = Inv && !bPanelOpen ? Inv->AnimalInReach(true, Inv->InteractRange + 80.f) : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Esfolar {0}")), Carcass->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	const UIoAItemData* Weapon = Inv ? Inv->GetEquipped(EIoAEquipSlot::Hand) : nullptr;
+	if (const AIoAAnimal* Prey = Weapon && Weapon->AttackDamage > 0.f && !bPanelOpen ? Inv->AnimalInReach(false, Weapon->AttackReach) : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("Clique")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Atacar {0}")), Prey->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

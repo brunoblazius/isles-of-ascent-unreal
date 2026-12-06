@@ -11,6 +11,9 @@ namespace
 	TAutoConsoleVariable<int32> CVarTestSaves(TEXT("IoA.TestSaves"), 0, TEXT("1: read the real saves but write Teste_ copies (automated tests never touch the player's files)."));
 
 	const TCHAR* TestPrefix = TEXT("Teste_");
+	/** Fixed when the game instance starts, so turning the cvar off mid-session (or while the game is
+	 *  shutting down and saving) cannot send that session's saves to the real files. */
+	bool bSessionTestMode = false;
 	/** A new backup at most this often while playing (autosave runs every minute). */
 	const FTimespan BackupInterval = FTimespan::FromMinutes(10.0);
 	/** Backups kept per slot. */
@@ -72,8 +75,7 @@ namespace
 
 bool IoASaveFiles::IsTestMode()
 {
-	static const bool bCommandLine = FParse::Param(FCommandLine::Get(), TEXT("IoATestSaves"));
-	return bCommandLine || CVarTestSaves.GetValueOnGameThread() > 0;
+	return bSessionTestMode;
 }
 
 USaveGame* IoASaveFiles::Load(const FString& Slot)
@@ -98,6 +100,7 @@ bool IoASaveFiles::Save(USaveGame* SaveGame, const FString& Slot, bool bForceBac
 
 void IoASaveFiles::BeginSession()
 {
+	bSessionTestMode = FParse::Param(FCommandLine::Get(), TEXT("IoATestSaves")) || CVarTestSaves.GetValueOnGameThread() > 0;
 	if (!IsTestMode())
 	{
 		return;
