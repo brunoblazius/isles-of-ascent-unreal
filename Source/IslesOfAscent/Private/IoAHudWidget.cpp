@@ -15,6 +15,7 @@
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
 #include "IoABed.h"
+#include "IoABoat.h"
 #include "IoAAnimal.h"
 #include "IoAChest.h"
 #include "IoAVitalsComponent.h"
@@ -230,6 +231,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		return;
 	}
 
+	if (const AIoABoat* Piloted = Inv && !bPanelOpen ? Inv->PilotedBoat() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Sair da {0}   (W/S: remar, A/D: virar)")), Piloted->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
 	if (const AIoADoor* Door = Build && !bPanelOpen ? Build->DoorInView() : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
@@ -252,6 +262,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Dormir na {0} (renascer aqui e salvar)")), Bed->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoABoat* Boat = Inv && !bPanelOpen ? Inv->BoatInReach() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Remar na {0}")), Boat->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

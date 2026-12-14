@@ -5,6 +5,7 @@
 #include "IoAVitalsComponent.generated.h"
 
 class AIoABed;
+class UAnimMontage;
 class UIoADeathWidget;
 
 /**
@@ -62,6 +63,21 @@ public:
 	/** Server only. */
 	void ApplyDamage(float Amount);
 
+	/** Server only: a blow from Attacker (an animal's charge): damage, a flinch everyone sees, a shove away from it, and the player's swing in progress lost. */
+	void TakeBlow(float Amount, const AActor* Attacker);
+
+	/** Flinch played on the body when a blow lands (the held tool's HitReactMontage wins). */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Hit")
+	TObjectPtr<UAnimMontage> HitMontage = nullptr;
+
+	/** Speed (cm/s) of the shove away from whoever landed the blow. */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Hit")
+	float HitKnockback = 450.f;
+
+	/** Seconds after a blow before the player can swing again. */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Hit")
+	float HitStun = 0.45f;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -77,6 +93,9 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_Respawn();
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_Flinch(FVector Push);
 
 	void Die();
 	bool HeadUnderwater() const;

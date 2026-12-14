@@ -3,7 +3,7 @@ Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
-Build/
+/Build/
 .vs/
 .idea/
 *.sln

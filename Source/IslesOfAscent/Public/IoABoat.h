@@ -1,0 +1,138 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "IoABuildPiece.h"
+#include "IoABoat.generated.h"
+
+class ACharacter;
+
+/** Where a boat is on the sea: what the server sends to every machine (height and tilt come from the waves locally). */
+USTRUCT()
+struct FIoABoatState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector2D Position = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	float Yaw = 0.f;
+
+	/** cm/s along the bow (negative = backing up). */
+	UPROPERTY()
+	float Speed = 0.f;
+
+	/** deg/s. */
+	UPROPERTY()
+	float TurnRate = 0.f;
+};
+
+/**
+ * A raft or boat placed on the sea with the hammer. It rides the ocean waves on every machine. E boards it as the
+ * pilot (WASD paddles and steers, E again steps off onto the deck); anyone else can just walk on it and ride along.
+ * The pilot's own machine moves it, so steering feels immediate, and sends the result to the server, which checks
+ * it and passes it on. Saved like any built piece.
+ */
+UCLASS()
+class ISLESOFASCENT_API AIoABoat : public AIoABuildPiece
+{
+	GENERATED_BODY()
+
+public:
+	AIoABoat();
+
+	/** Height of the sea surface at Location (with the waves if bWaves); false if there is no ocean. */
+	static bool WaterSurfaceAt(const UWorld* World, const FVector& Location, bool bWaves, float& OutZ);
+
+	/** Boat name for prompts (the item it was built from). */
+	FText GetDisplayName() const;
+
+	ACharacter* GetPilot() const { return Pilot; }
+
+	/** Server: Who takes the paddle (false if someone else already has it). */
+	bool Board(ACharacter* Who);
+
+	/** Server: the pilot lets go and stands on the deck. */
+	void Leave();
+
+	/** Server: where the pilot's machine says the boat is (checked against how far it could have gone). */
+	void ReceiveState(const FIoABoatState& InState);
+
+	/** Top speed paddling forward (cm/s). Backing up is slower. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float MaxSpeed = 450.f;
+
+	/** How fast it gets up to speed and slows down (cm/s²). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float Acceleration = 220.f;
+
+	/** Turning speed (deg/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float TurnSpeed = 45.f;
+
+	/** How far the pivot (the bottom of the mesh) sits under the water surface. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float Draft = 15.f;
+
+	/** The boat stops before water shallower than this (it runs aground on the beach). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float MinDepth = 35.f;
+
+	/** Half its length and width, where the waves are sampled to tilt it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	FVector2D HalfSize = FVector2D(195.f, 118.f);
+
+	/** Where the pilot stands, from the pivot (local; Z is the deck top): at the stern, by the rail. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	FVector PilotSpot = FVector(-130.f, 0.f, 34.f);
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+	UFUNCTION()
+	void OnRep_Pilot(ACharacter* OldPilot);
+
+	UFUNCTION()
+	void OnRep_Net();
+
+	/** Ties the pilot to the boat (or frees them) on this machine. */
+	void SeatPilot(ACharacter* Who, bool bSeat);
+
+	/** The pilot's machine: paddles with the pilot's movement keys. */
+	void Steer(float DeltaSeconds);
+
+	/** True if the water at this spot is deep enough to float. */
+	bool IsDeepEnough(const FVector2D& At) const;
+
+	/** Turns and moves Local, stopping where the water gets too shallow. */
+	void Advance(float DeltaSeconds);
+
+	/** Puts the boat on the waves at its planar state. */
+	void Float(float DeltaSeconds);
+
+	/** True on the pilot's own machine. */
+	bool IsLocallyPiloted() const;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Pilot)
+	TObjectPtr<ACharacter> Pilot = nullptr;
+
+	/** Authoritative state (server) as everyone sees it. */
+	UPROPERTY(ReplicatedUsing = OnRep_Net)
+	FIoABoatState Net;
+
+	bool bNetReceived = false;
+	/** Seconds since Net last changed. */
+	float NetAge = 0.f;
+
+	/** This machine's state: simulated by the pilot, smoothed towards Net by everyone else. */
+	FIoABoatState Local;
+
+	float SendTimer = 0.f;
+	float FloatZ = 0.f;
+	FRotator FloatTilt = FRotator::ZeroRotator;
+	bool bFloatReady = false;
+};

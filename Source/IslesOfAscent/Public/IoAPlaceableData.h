@@ -39,7 +39,9 @@ enum class EIoASnap : uint8
 	/** Under the trapdoor being aimed at, from the floor below up to its opening, stretched to fit (hand ladders). */
 	Ladder,
 	/** Exactly over the piece being aimed at, which must be an OverlayOn piece (handrails on corner stairs). */
-	Overlay
+	Overlay,
+	/** On the sea surface where the view meets it, in water deep enough to float (rafts, boats). */
+	Water
 };
 
 /** Which tab of the hammer menu a piece is listed under. */

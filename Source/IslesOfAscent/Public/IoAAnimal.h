@@ -7,6 +7,7 @@
 
 class UAnimSequence;
 class UIoAInventoryComponent;
+class UMaterialInterface;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FIoAAnimalDied, class AIoAAnimal*);
 
@@ -50,7 +51,23 @@ public:
 
 	/** Chance that a hit makes it charge instead of running away. */
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Behaviour", meta = (ClampMin = 0, ClampMax = 1))
-	float ChargeChance = 0.6f;
+	float ChargeChance = 0.8f;
+
+	/** Chance that, when a player comes close, it stands its ground (warns, then charges) instead of running. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Behaviour", meta = (ClampMin = 0, ClampMax = 1))
+	float Aggression = 0.5f;
+
+	/** Seconds it stares the player down before charging. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Behaviour")
+	float WarnTime = 1.2f;
+
+	/** Seconds it backs off after each gore before charging again. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Behaviour")
+	float BackoffTime = 0.8f;
+
+	/** Below this share of its health it only runs away. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Behaviour", meta = (ClampMin = 0, ClampMax = 1))
+	float FleeHealthFraction = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Attack")
 	float AttackRange = 170.f;
@@ -97,11 +114,45 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Animation")
 	float RunAnimSpeed = 260.f;
 
+	/** Flashed over the mesh for a moment when a hit lands (an unlit translucent tint). */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
+	TObjectPtr<UMaterialInterface> HitFlashMaterial;
+
+	/** Speed (cm/s) a hit shoves it away from the attacker; a heavy hit doubles it. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
+	float HitKnockback = 300.f;
+
+	/** Seconds both the animal and the attacker freeze when a hit lands (hit stop); a heavy hit doubles it. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
+	float HitStop = 0.06f;
+
+	/** Seconds the health bar stays over it after the last hit. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
+	float BarShowTime = 4.f;
+
+	/** Height above the actor's origin where the health bar and damage numbers appear. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
+	float BarHeight = 75.f;
+
 	bool IsDead() const { return bDead; }
 	FText GetDisplayName() const { return DisplayName; }
+	float GetHealthFraction() const { return MaxHealth > 0.f ? FMath::Clamp(Health / MaxHealth, 0.f, 1.f) : 0.f; }
 
-	/** Server: a weapon hit. */
-	void TakeHit(float Damage, AActor* From);
+	/** Local: whether this machine shows its health bar now (it was hit a moment ago and is alive). */
+	bool IsBarShown() const { return !bDead && GetWorld()->GetTimeSeconds() < ShowBarUntil; }
+
+	/** A damage number floating up from where a hit landed (local, drawn by the combat feedback widget). */
+	struct FDamagePopup
+	{
+		FVector Where;
+		float Damage;
+		bool bHeavy;
+		float Born;
+	};
+	const TArray<FDamagePopup>& GetPopups() const { return Popups; }
+
+	/** Server: a weapon hit; bHeavy marks a combo finisher (bigger number, harder shove and freeze). */
+	void TakeHit(float Damage, AActor* From, bool bHeavy = false);
 
 	/** Server: the carcass's loot goes to this bag and the carcass is gone. */
 	bool Skin(UIoAInventoryComponent* Inventory);
@@ -123,7 +174,11 @@ private:
 		Wander,
 		Rest,
 		Flee,
-		Charge
+		/** Stares a player down before charging. */
+		Warn,
+		Charge,
+		/** Steps back after a gore. */
+		Backoff
 	};
 
 	void ThinkServer(float DeltaSeconds);
@@ -140,6 +195,12 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayOnce(UAnimSequence* Anim);
 
+	/** Everyone: a hit landed: damage number, health bar, flash and hit stop. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_Hit(float Damage, FVector_NetQuantize Where, bool bHeavy, AActor* Attacker);
+
+	void FreezeAnimation(AActor* Who, float Seconds);
+
 	UFUNCTION()
 	void OnRep_Dead();
 
@@ -150,7 +211,15 @@ private:
 	UPROPERTY(Replicated)
 	bool bEating = false;
 
+	/** Replicated so every player sees the health bar drop. */
+	UPROPERTY(Replicated)
 	float Health = 100.f;
+
+	/** Local feedback state. */
+	float ShowBarUntil = -1.f;
+	TArray<FDamagePopup> Popups;
+	FTimerHandle FlashTimer;
+
 	EMood Mood = EMood::Rest;
 	FVector Home = FVector::ZeroVector;
 	FVector WanderPoint = FVector::ZeroVector;

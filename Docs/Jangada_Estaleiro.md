@@ -1,0 +1,39 @@
+# Bancada de Estaleiro e Jangada
+
+## Como se joga
+1. Na **Bancada de Trabalho**, crie a **Bancada de Estaleiro** (12 Madeira, 8 Graveto, 6 Corda) e posicione-a pela tela de Fabricação (B).
+2. No **Estaleiro**, crie a **Jangada** (10 Madeira, 8 Corda).
+3. Clique na Jangada no inventário (ou na tela B) e mire no mar; não precisa de martelo (`bBuildFromCrafting` ligado no `DA_Placeable_Jangada`). A prévia fica vermelha em terra ("Mire na água") e em água rasa ("Água rasa demais"); clique para posicionar.
+4. **E** perto da jangada: pega o remo. **W/S** remam, **A/D** viram, **E** solta o remo e você fica em pé no convés.
+5. Quem não está remando pode subir e andar na jangada; ela leva junto.
+
+## Peças
+| O quê | Onde |
+|---|---|
+| Código da jangada | `Source/IslesOfAscent/Public/IoABoat.h`, `Private/IoABoat.cpp` |
+| Encaixe "na água" | `EIoASnap::Water` em `IoAPlaceableData.h`; ramo em `UIoABuildComponent::ComputePlacement` |
+| Subir/descer, rede | `UIoAInventoryComponent`: `BoatInReach`, `PilotedBoat`, `Server_Board`, `Server_LeaveBoat`, `Server_BoatState`, `PressInteract` (testes) |
+| Avisos na tela | `IoAHudWidget.cpp` ("Remar na …", "Sair da …") |
+| Estação | `BP_Station_Estaleiro` (StationId `Estaleiro`), `DA_Placeable_Estaleiro` (Mesh = `SM_Station_Estaleiro`) |
+| Jangada | `DA_Placeable_Jangada` (PieceClass `IoABoat`, Snap Water, Height = profundidade mínima 60 cm) |
+| Itens e receitas | `DA_Item_Estaleiro`, `DA_Item_Jangada`, `DA_Recipe_Estaleiro(_Posicionar)`, `DA_Recipe_Jangada(_Posicionar)`; as duas receitas de fabricar estão em `DA_TechTree` |
+| Modelos | Meshy a partir das imagens de referência; fontes em `blender/Itens/Estacoes.blend` (`SM_Station_Estaleiro`, `SM_Jangada`); exportados em `blender/Itens/Export` |
+
+## Como a jangada funciona
+- Boia no `WaterBodyOcean` do mapa: altura e inclinação vêm das ondas, calculadas em cada máquina (amostra o centro, proa, popa e lados).
+- A máquina de quem rema calcula o movimento (resposta imediata) e manda a posição ao servidor ~15 vezes por segundo; o servidor recusa saltos maiores que 1 s de velocidade máxima e repassa a todos. Os outros suavizam e projetam um pouco à frente.
+- Encalha quando a proa (ou a popa, de ré) chega em água com menos de `MinDepth` (35 cm).
+- Sem ninguém no remo, para devagar. Se quem rema morrer ou a jangada for desmontada, o remo fica livre.
+- É salva no mundo como qualquer construção (posição atual).
+- Ajustes em `IoABoat.h`: `MaxSpeed` (450 cm/s), `Acceleration`, `TurnSpeed`, `Draft`, `MinDepth`, `HalfSize`, `PilotSpot`.
+
+## Cuidados
+- Ao copiar um item de outro, troque o **PlaceRecipe** do item: é ele que diz qual receita posiciona o item (pela tela B e pelo martelo). As cópias do Tear continuavam posicionando o Tear ("Tear: Faltam materiais").
+- Mudar o modelo de uma estação copiada de outra: ponha o modelo em `Mesh` do **DA_Placeable**. Trocar só no Blueprint pela automação não ficou gravado e a estação voltou a aparecer como o Tear.
+- A opção "usar Meshy" do addon do Blender é guardada **por arquivo .blend**; a chave fica nas preferências.
+
+## Pendências
+- A vela é só visual (não há vento).
+- Animação de remar e de ficar ao leme (hoje fica em pé parado).
+- Danos/afundar, âncora, baú da jangada; barco a vela (próxima etapa do plano).
+- Não testado com dois jogadores em rede.

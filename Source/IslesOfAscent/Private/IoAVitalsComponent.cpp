@@ -1,5 +1,6 @@
 #include "IoAVitalsComponent.h"
 
+#include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -129,6 +130,55 @@ void UIoAVitalsComponent::ApplyDamage(float Amount)
 	if (Health <= 0.f)
 	{
 		Die();
+	}
+}
+
+void UIoAVitalsComponent::TakeBlow(float Amount, const AActor* Attacker)
+{
+	if (!GetOwner()->HasAuthority() || bDead || Amount <= 0.f)
+	{
+		return;
+	}
+	ApplyDamage(Amount);
+	if (bDead)
+	{
+		return;
+	}
+	if (UIoAInventoryComponent* Inv = GetOwner()->FindComponentByClass<UIoAInventoryComponent>())
+	{
+		Inv->CancelAttack(HitStun);
+	}
+	// Away from the attacker, with a little lift so ground friction does not swallow the shove at once.
+	FVector Push = FVector::ZeroVector;
+	if (Attacker)
+	{
+		Push = (GetOwner()->GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D() * HitKnockback;
+		Push.Z = HitKnockback * 0.35f;
+	}
+	Multicast_Flinch(Push);
+}
+
+void UIoAVitalsComponent::Multicast_Flinch_Implementation(FVector Push)
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!Character || bDead)
+	{
+		return;
+	}
+	UIoAInventoryComponent* Inv = GetOwner()->FindComponentByClass<UIoAInventoryComponent>();
+	const UIoAItemData* Tool = Inv ? Inv->GetEquipped(EIoAEquipSlot::Hand) : nullptr;
+	if (UAnimMontage* Montage = Tool && Tool->HitReactMontage ? Tool->HitReactMontage.Get() : HitMontage.Get())
+	{
+		Character->PlayAnimMontage(Montage);
+	}
+	if (Inv)
+	{
+		Inv->RestoreCarryGrip();
+	}
+	// The server and the owning client both move the pawn, so the shove is applied on both (no correction snap).
+	if (!Push.IsNearlyZero() && (Character->HasAuthority() || Character->IsLocallyControlled()))
+	{
+		Character->LaunchCharacter(Push, true, true);
 	}
 }
 
