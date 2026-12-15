@@ -17,7 +17,7 @@
 | Estação | `BP_Station_Estaleiro` (StationId `Estaleiro`), `DA_Placeable_Estaleiro` (Mesh = `SM_Station_Estaleiro`) |
 | Jangada | `DA_Placeable_Jangada` (PieceClass `IoABoat`, Snap Water, Height = profundidade mínima 60 cm) |
 | Itens e receitas | `DA_Item_Estaleiro`, `DA_Item_Jangada`, `DA_Recipe_Estaleiro(_Posicionar)`, `DA_Recipe_Jangada(_Posicionar)`; as duas receitas de fabricar estão em `DA_TechTree` |
-| Modelos | Meshy a partir das imagens de referência; fontes em `blender/Itens/Estacoes.blend` (`SM_Station_Estaleiro`, `SM_Jangada`); exportados em `blender/Itens/Export` |
+| Modelos | Meshy a partir das imagens de referência; fontes em `blender/Itens/Estacoes.blend` (`SM_Station_Estaleiro`) e `Barcos.blend` (`SM_Jangada`, leme); exportados em `blender/Itens/Export` |
 
 ## Como a jangada funciona
 - Boia no `WaterBodyOcean` do mapa: altura e inclinação vêm das ondas, calculadas em cada máquina (amostra o centro, proa, popa e lados).
@@ -35,6 +35,12 @@
 - Posição em `RudderSpot` (unidades do casco sem `HullScale`); a tábua mantém o próprio tamanho quando o casco aumenta.
 - Modelo: referência `SourceArt/Items/Reference/REF_Leme_Jangada.png` (GPT) → Meshy Premium no Blender (`blender/Itens/Barcos.blend`, objeto `SM_Leme_Jangada`, decimado para ~4 mil faces) → `blender/Itens/Export/SM_Leme_Jangada.fbx`.
 - Exportar do Blender para o Unreal com `apply_scale_options='FBX_SCALE_NONE'`: com `FBX_SCALE_ALL` a malha entrou 100× menor.
+
+## Malha do casco (refeita em 15/12/2026)
+- A malha antiga tinha buracos: foi reduzida sem soldar os vértices antes (~33 mil arestas soltas).
+- Atual: Meshy Premium a partir de `SourceArt/Items/Reference/REF_Jangada.png`, em `blender/Itens/Barcos.blend` (objeto `SM_Jangada`; o de `Estacoes.blend` é o antigo), 60 mil triângulos, fechada, **Nanite desligado**.
+- Ao reduzir um modelo do Meshy: primeiro `remove_doubles`, depois Decimate, e conferir que não há arestas de borda.
+- O importador do MCP não sobrescreve asset; para reimportar, use `AssetImportTask` com `replace_existing` pela ferramenta `execute_python`.
 
 ## Cuidados
 - Ao copiar um item de outro, troque o **PlaceRecipe** do item: é ele que diz qual receita posiciona o item (pela tela B e pelo martelo). As cópias do Tear continuavam posicionando o Tear ("Tear: Faltam materiais").
