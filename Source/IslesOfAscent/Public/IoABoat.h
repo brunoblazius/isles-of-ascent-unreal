@@ -58,6 +58,10 @@ public:
 	/** Server: where the pilot's machine says the boat is (checked against how far it could have gone). */
 	void ReceiveState(const FIoABoatState& InState);
 
+	/** Makes the hull (and its size, waves sampling and deck spot) bigger or smaller. Applied once at BeginPlay. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat", meta = (ClampMin = "0.5", ClampMax = "3.0"))
+	float HullScale = 1.3f;
+
 	/** Top speed paddling forward (cm/s). Backing up is slower. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	float MaxSpeed = 450.f;

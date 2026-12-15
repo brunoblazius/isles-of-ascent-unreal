@@ -82,6 +82,12 @@ FText AIoABoat::GetDisplayName() const
 void AIoABoat::BeginPlay()
 {
 	Super::BeginPlay();
+	if (!FMath::IsNearlyEqual(HullScale, 1.f))
+	{
+		Mesh->SetRelativeScale3D(Mesh->GetRelativeScale3D() * HullScale);
+		HalfSize *= HullScale;
+		PilotSpot *= HullScale;
+	}
 	Local.Position = FVector2D(GetActorLocation());
 	Local.Yaw = GetActorRotation().Yaw;
 	if (HasAuthority())
