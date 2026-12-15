@@ -5,6 +5,7 @@
 #include "IoABoat.generated.h"
 
 class ACharacter;
+class UStaticMeshComponent;
 
 /** Where a boat is on the sea: what the server sends to every machine (height and tilt come from the waves locally). */
 USTRUCT()
@@ -60,7 +61,7 @@ public:
 
 	/** Makes the hull (and its size, waves sampling and deck spot) bigger or smaller. Applied once at BeginPlay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat", meta = (ClampMin = "0.5", ClampMax = "3.0"))
-	float HullScale = 1.3f;
+	float HullScale = 1.15f;
 
 	/** Top speed paddling forward (cm/s). Backing up is slower. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
@@ -88,7 +89,23 @@ public:
 
 	/** Where the pilot stands, from the pivot (local; Z is the deck top): at the stern, by the rail. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
-	FVector PilotSpot = FVector(-130.f, 0.f, 34.f);
+	FVector PilotSpot = FVector(-145.f, 8.f, 34.f);
+
+	/** The steering board (remo de governo) through the stern; it swings like a tiller when the pilot turns. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMeshComponent> Rudder;
+
+	/** Where the board pivots (its rope lashing), from the pivot like PilotSpot: at the stern, by the pilot's right hand. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	FVector RudderSpot = FVector(-196.f, 35.f, 42.f);
+
+	/** How far the handle leans forward, towards the pilot's hand (deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float RudderTilt = 36.f;
+
+	/** How far the handle swings to the side at a full turn (deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float RudderSwing = 25.f;
 
 protected:
 	virtual void BeginPlay() override;
@@ -139,4 +156,16 @@ private:
 	float FloatZ = 0.f;
 	FRotator FloatTilt = FRotator::ZeroRotator;
 	bool bFloatReady = false;
+
+	/** Swings the steering board with the turn, on every machine. */
+	void UpdateRudder(float DeltaSeconds);
+
+	float RudderAngle = 0.f;
+
+	/** Every machine: keeps the pilot's hidden mesh in the helm pose (clothing changes set it back). */
+	void UpdatePilotPose();
+
+	/** What the pilot's mesh was playing before taking the board. */
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> PilotAnimBefore;
 };

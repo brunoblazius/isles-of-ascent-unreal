@@ -26,8 +26,15 @@
 - Sem ninguém no remo, para devagar. Se quem rema morrer ou a jangada for desmontada, o remo fica livre.
 - É salva no mundo como qualquer construção (posição atual).
 - Ajustes em `IoABoat.h`: `MaxSpeed` (450 cm/s), `Acceleration`, `TurnSpeed`, `Draft`, `MinDepth`, `HalfSize`, `PilotSpot`.
-- `HullScale` (1.3): aumenta casco, `HalfSize` e `PilotSpot` juntos no BeginPlay. Muda o tamanho de qualquer jangada sem refazer o modelo.
+- `HullScale` (1.15): aumenta casco, `HalfSize` e `PilotSpot` juntos no BeginPlay. Muda o tamanho de qualquer jangada sem refazer o modelo.
 - Teste com 2 jogadores (anfitrião e cliente, listen server): passou sem problemas visíveis em 15/12/2026.
+
+## Tábua de governo (leme)
+- A jangada se guia por uma **tábua de governo** na popa (não é remo). Componente `Rudder` do `AIoABoat`, malha `SM_Leme_Jangada` (2,4 m, origem na amarração de corda).
+- Fica do lado direito do piloto, com o cabo inclinado para a frente (`RudderTilt` 36°), e gira como cana de leme: virar à direita leva o cabo para a esquerda (`RudderSwing` 25°). O giro vem do `TurnRate`, então todos os jogadores veem.
+- Posição em `RudderSpot` (unidades do casco sem `HullScale`); a tábua mantém o próprio tamanho quando o casco aumenta.
+- Modelo: referência `SourceArt/Items/Reference/REF_Leme_Jangada.png` (GPT) → Meshy Premium no Blender (`blender/Itens/Barcos.blend`, objeto `SM_Leme_Jangada`, decimado para ~4 mil faces) → `blender/Itens/Export/SM_Leme_Jangada.fbx`.
+- Exportar do Blender para o Unreal com `apply_scale_options='FBX_SCALE_NONE'`: com `FBX_SCALE_ALL` a malha entrou 100× menor.
 
 ## Cuidados
 - Ao copiar um item de outro, troque o **PlaceRecipe** do item: é ele que diz qual receita posiciona o item (pela tela B e pelo martelo). As cópias do Tear continuavam posicionando o Tear ("Tear: Faltam materiais").
@@ -36,6 +43,11 @@
 
 ## Pendências
 - A vela é só visual (não há vento).
-- Animação de remar e de ficar ao leme (hoje fica em pé parado).
 - Danos/afundar, âncora, baú da jangada; barco a vela (próxima etapa do plano).
 - Jangada aprimorada: ainda sem modelo importado (só os FBX `SM_Jangada_Aprimorada*`); ela vai herdar o `HullScale`.
+
+## Pose no leme (15/12/2026)
+
+`UIoAHelmAnimInstance` monta a pose em código, no esqueleto-guia: o idle com os pés afastados, tronco um pouco inclinado e a mão direita no cabo da tábua, acompanhando o giro. A ferramenta na mão fica escondida enquanto pilota. `PilotSpot` passou para (-145, 8, 34).
+
+Conferido em PIE com o corpo masculino (parado, virando e ao soltar). Falta ver o corpo feminino e a janela do segundo jogador.

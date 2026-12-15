@@ -1358,7 +1358,8 @@ void UIoAInventoryComponent::ApplyClothing()
 		USkeletalMeshComponent* Leader = Character->GetMesh();
 		if (!DefaultLocomotionAnim)
 		{
-			DefaultLocomotionAnim = Leader->GetAnimClass();
+			// From the class defaults: right now the mesh may be in a passing pose (at a boat's steering board).
+			DefaultLocomotionAnim = Character->GetClass()->GetDefaultObject<ACharacter>()->GetMesh()->GetAnimClass();
 		}
 		const TSubclassOf<UAnimInstance> WantedLocomotion = Tool && Tool->HeldLocomotionAnim ? Tool->HeldLocomotionAnim : DefaultLocomotionAnim;
 		if (WantedLocomotion && Leader->GetAnimClass() != WantedLocomotion)

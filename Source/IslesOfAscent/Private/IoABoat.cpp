@@ -2,7 +2,11 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "IoAHelmAnimInstance.h"
+#include "UObject/ConstructorHelpers.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -37,6 +41,19 @@ namespace
 		return CachedOcean.Get();
 	}
 
+	/** The tool in the pilot's hand is put away while they hold the steering board (same hand). */
+	void ShowHeldTool(const ACharacter* Who, bool bShow)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Parts(Who);
+		for (UStaticMeshComponent* Part : Parts)
+		{
+			if (Part->GetFName() == TEXT("HeldTool"))
+			{
+				Part->SetVisibility(bShow && Part->GetStaticMesh() != nullptr);
+			}
+		}
+	}
+
 	FVector2D Heading(float Yaw)
 	{
 		const float Radians = FMath::DegreesToRadians(Yaw);
@@ -50,6 +67,16 @@ AIoABoat::AIoABoat()
 	SetReplicateMovement(false);  // the boat's own state replicates instead; height and tilt come from the local waves
 	SetNetUpdateFrequency(30.f);
 	Mesh->SetMobility(EComponentMobility::Movable);
+
+	Rudder = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rudder"));
+	Rudder->SetupAttachment(Mesh);
+	Rudder->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Rudder->SetCanEverAffectNavigation(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RudderMesh(TEXT("/Game/IoA/Items/Meshes/SM_Leme_Jangada.SM_Leme_Jangada"));
+	if (RudderMesh.Succeeded())
+	{
+		Rudder->SetStaticMesh(RudderMesh.Object);
+	}
 }
 
 bool AIoABoat::WaterSurfaceAt(const UWorld* World, const FVector& Location, bool bWaves, float& OutZ)
@@ -82,12 +109,16 @@ FText AIoABoat::GetDisplayName() const
 void AIoABoat::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!FMath::IsNearlyEqual(HullScale, 1.f))
-	{
-		Mesh->SetRelativeScale3D(Mesh->GetRelativeScale3D() * HullScale);
-		HalfSize *= HullScale;
-		PilotSpot *= HullScale;
-	}
+	// Absolute, not multiplied: the save stores the actor transform (scale included), so a loaded boat arrives
+	// already scaled and multiplying again would grow it on every save and load.
+	Mesh->SetWorldScale3D(FVector(HullScale));
+	HalfSize *= HullScale;
+	// PilotSpot is not scaled here: the hull is the root, so its transform already scales it.
+	// The board rides on the hull, but keeps its own size (2.4 m) when the hull is scaled up.
+	const FVector HullScale3D = Mesh->GetRelativeScale3D();
+	Rudder->SetRelativeLocation(RudderSpot);
+	Rudder->SetRelativeScale3D(FVector(1.f / HullScale3D.X, 1.f / HullScale3D.Y, 1.f / HullScale3D.Z));
+	UpdateRudder(0.f);
 	Local.Position = FVector2D(GetActorLocation());
 	Local.Yaw = GetActorRotation().Yaw;
 	if (HasAuthority())
@@ -197,7 +228,9 @@ void AIoABoat::SeatPilot(ACharacter* Who, bool bSeat)
 		Who->MoveIgnoreActorAdd(this);
 		Mesh->IgnoreActorWhenMoving(Who, true);
 		Who->AttachToComponent(Mesh, FAttachmentTransformRules::KeepWorldTransform);
-		Who->SetActorRelativeLocation(PilotSpot + FVector(0.f, 0.f, HalfHeight));
+		// Relative to the (scaled) hull: keep the character's own height by undoing the hull scale on it.
+		const float HullZ = FMath::Max(Mesh->GetRelativeScale3D().Z, KINDA_SMALL_NUMBER);
+		Who->SetActorRelativeLocation(PilotSpot + FVector(0.f, 0.f, HalfHeight / HullZ));
 		Who->SetActorRelativeRotation(FRotator::ZeroRotator);
 	}
 	else
@@ -210,6 +243,12 @@ void AIoABoat::SeatPilot(ACharacter* Who, bool bSeat)
 		const FVector Deck = GetActorTransform().TransformPosition(PilotSpot);
 		Who->SetActorLocationAndRotation(Deck + FVector(0.f, 0.f, HalfHeight + 5.f), FRotator(0.f, GetActorRotation().Yaw, 0.f));
 		Who->MoveIgnoreActorRemove(this);
+		ShowHeldTool(Who, true);
+		if (USkeletalMeshComponent* Leader = Who->GetMesh(); Leader && PilotAnimBefore
+			&& Leader->GetAnimClass() == UIoAHelmAnimInstance::StaticClass())
+		{
+			Leader->SetAnimInstanceClass(PilotAnimBefore);
+		}
 		Mesh->IgnoreActorWhenMoving(Who, false);
 		if (Move)
 		{
@@ -346,6 +385,40 @@ void AIoABoat::Tick(float DeltaSeconds)
 	}
 
 	Float(DeltaSeconds);
+	UpdateRudder(DeltaSeconds);
+	UpdatePilotPose();
+}
+
+void AIoABoat::UpdatePilotPose()
+{
+	USkeletalMeshComponent* Leader = Pilot ? Pilot->GetMesh() : nullptr;
+	if (Pilot)
+	{
+		ShowHeldTool(Pilot, false);  // every tick: equipping something shows it again
+	}
+	if (!Leader || Leader->GetAnimClass() == UIoAHelmAnimInstance::StaticClass())
+	{
+		return;
+	}
+	PilotAnimBefore = Leader->GetAnimClass();
+	Leader->SetAnimInstanceClass(UIoAHelmAnimInstance::StaticClass());
+	if (UIoAHelmAnimInstance* Helm = Cast<UIoAHelmAnimInstance>(Leader->GetAnimInstance()))
+	{
+		Helm->Board = Rudder;
+	}
+}
+
+void AIoABoat::UpdateRudder(float DeltaSeconds)
+{
+	// Like a tiller: the handle goes the opposite way of the turn (left to turn right). Everyone has TurnRate.
+	const float Turn = TurnSpeed > 0.f ? FMath::Clamp(Local.TurnRate / TurnSpeed, -1.f, 1.f) : 0.f;
+	RudderAngle = DeltaSeconds > 0.f ? FMath::FInterpTo(RudderAngle, -Turn * RudderSwing, DeltaSeconds, 6.f) : -Turn * RudderSwing;
+	// The board stands up along Z with its blade across Y: turn the blade along the keel, lean the handle forward
+	// towards the pilot, then swing it around the lashing.
+	const FQuat Blade(FVector::UpVector, UE_HALF_PI);
+	const FQuat Lean(FVector::RightVector, FMath::DegreesToRadians(RudderTilt));
+	const FQuat Swing(FVector::UpVector, FMath::DegreesToRadians(RudderAngle));
+	Rudder->SetRelativeRotation(Swing * Lean * Blade);
 }
 
 void AIoABoat::Float(float DeltaSeconds)
