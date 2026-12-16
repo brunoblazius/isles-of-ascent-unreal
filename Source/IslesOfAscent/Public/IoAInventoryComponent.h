@@ -288,6 +288,12 @@ public:
 	/** A free raft or boat the player is next to and facing (E takes the paddle). */
 	class AIoABoat* BoatInReach() const;
 
+	/** With the hammer in hand, the recipe that improves Boat on the water (E), or null. */
+	class UIoARecipeData* BoatUpgradeFor(const class AIoABoat* Boat) const;
+
+	/** True if the bag has every ingredient of Recipe. */
+	bool HasIngredients(const class UIoARecipeData* Recipe) const;
+
 	/** The boat this player is paddling, if any. */
 	class AIoABoat* PilotedBoat() const;
 
@@ -452,6 +458,9 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_Board(class AIoABoat* Boat);
+
+	UFUNCTION(Server, Reliable)
+	void Server_UpgradeBoat(class AIoABoat* Boat);
 
 	UFUNCTION(Server, Reliable)
 	void Server_LeaveBoat();

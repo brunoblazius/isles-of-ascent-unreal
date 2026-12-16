@@ -602,7 +602,15 @@ void UIoAInventoryComponent::OnInteractPressed()
 		}
 		if (AIoABoat* Boat = BoatInReach())
 		{
-			Server_Board(Boat);
+			// Hammer in hand: improve the boat instead of boarding it.
+			if (BoatUpgradeFor(Boat))
+			{
+				Server_UpgradeBoat(Boat);
+			}
+			else
+			{
+				Server_Board(Boat);
+			}
 			return;
 		}
 		if (AIoAAnimal* Carcass = AnimalInReach(true, InteractRange + 80.f))
@@ -1754,9 +1762,16 @@ AIoAChest* UIoAInventoryComponent::ChestInReach() const
 	float BestDistance = InteractRange + 50.f;
 	for (TActorIterator<AIoAChest> It(GetWorld()); It; ++It)
 	{
-		const FVector ToChest = It->GetActorLocation() - Here;
+		// Boats are chests too, but only some have a hold, opened from its own spot on deck.
+		if (It->GetCapacity() <= 0)
+		{
+			continue;
+		}
+		const FVector ToChest = It->GetOpenLocation() - Here;
 		const float Distance = ToChest.Size2D();
-		if (It->IsPlayerBuilt() && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToChest.GetSafeNormal2D()) > 0.35f))
+		const float Reach = It->GetOpenReach();
+		if (It->IsPlayerBuilt() && Distance < BestDistance && (Reach <= 0.f || Distance < Reach)
+			&& (Distance < 120.f || FVector::DotProduct(Facing, ToChest.GetSafeNormal2D()) > 0.35f))
 		{
 			Best = *It;
 			BestDistance = Distance;
@@ -1793,7 +1808,7 @@ void UIoAInventoryComponent::RequestChestMove(AIoAChest* Chest, UIoAItemData* It
 
 void UIoAInventoryComponent::Server_ChestMove_Implementation(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest)
 {
-	if (!Chest || !Item || Count <= 0 || FVector::Dist2D(Chest->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
+	if (!Chest || !Item || Count <= 0 || FVector::Dist2D(Chest->GetOpenLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
 	{
 		return;
 	}
@@ -1948,6 +1963,60 @@ void UIoAInventoryComponent::Server_Board_Implementation(AIoABoat* Boat)
 	{
 		Client_Notice(FText::FromString(TEXT("Alguém já está remando")));
 	}
+}
+
+UIoARecipeData* UIoAInventoryComponent::BoatUpgradeFor(const AIoABoat* Boat) const
+{
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	return Boat && Tool && Tool->bIsBuildTool ? Boat->GetUpgradeRecipe() : nullptr;
+}
+
+bool UIoAInventoryComponent::HasIngredients(const UIoARecipeData* Recipe) const
+{
+	if (!Recipe)
+	{
+		return false;
+	}
+	for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
+	{
+		if (CountItem(Ingredient.Item) < Ingredient.Count)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UIoAInventoryComponent::Server_UpgradeBoat_Implementation(AIoABoat* Boat)
+{
+	UIoARecipeData* Upgrade = BoatUpgradeFor(Boat);
+	const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	if (!Upgrade || (Vitals && Vitals->IsDead()) || PilotedBoat()
+		|| FVector::Dist2D(Boat->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + Boat->HalfSize.X + 200.f)
+	{
+		return;
+	}
+	if (!IsRecipeUnlocked(Upgrade))
+	{
+		Client_Notice(FText::FromString(TEXT("Desbloqueie a melhoria na árvore de tecnologia")));
+		return;
+	}
+	if (!HasIngredients(Upgrade))
+	{
+		Client_Notice(FText::FromString(TEXT("Faltam materiais para melhorar")));
+		return;
+	}
+	if (Boat->GetPilot())
+	{
+		Client_Notice(FText::FromString(TEXT("Alguém está remando")));
+		return;
+	}
+	for (const FIoAItemStack& Ingredient : Upgrade->Ingredients)
+	{
+		RemoveItem(Ingredient.Item, Ingredient.Count);
+	}
+	Boat->ApplyUpgrade(Upgrade);
+	PlayToolSwing();
 }
 
 void UIoAInventoryComponent::Server_LeaveBoat_Implementation()

@@ -5,6 +5,7 @@
 #include "IoAPlaceableData.generated.h"
 
 class AIoABuildPiece;
+class UIoABoatData;
 class UStaticMesh;
 
 /** How a piece lines up when it is placed. Grid pieces use a 2 m world grid. */
@@ -106,4 +107,8 @@ public:
 	/** Share of the cost given back when it is taken down. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (ClampMin = 0, ClampMax = 1))
 	float RefundFraction = 0.5f;
+
+	/** Boats (PieceClass AIoABoat): speed, size and deck spots of this kind of boat. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
+	TObjectPtr<UIoABoatData> Boat = nullptr;
 };

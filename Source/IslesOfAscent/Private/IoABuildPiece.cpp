@@ -34,6 +34,7 @@ void AIoABuildPiece::OnRep_Recipe()
 		Mesh->SetStaticMesh(Placeable->Mesh);
 	}
 	ClearGrass();
+	OnRecipeApplied();
 }
 
 void AIoABuildPiece::EndPlay(const EEndPlayReason::Type EndPlayReason)

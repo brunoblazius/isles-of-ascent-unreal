@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IoABuildPiece.h"
+#include "IoAChest.h"
 #include "IoABoat.generated.h"
 
 class ACharacter;
 class UStaticMeshComponent;
+class UIoABoatData;
+class UIoARecipeData;
 
 /** Where a boat is on the sea: what the server sends to every machine (height and tilt come from the waves locally). */
 USTRUCT()
@@ -35,7 +37,7 @@ struct FIoABoatState
  * it and passes it on. Saved like any built piece.
  */
 UCLASS()
-class ISLESOFASCENT_API AIoABoat : public AIoABuildPiece
+class ISLESOFASCENT_API AIoABoat : public AIoAChest
 {
 	GENERATED_BODY()
 
@@ -46,7 +48,21 @@ public:
 	static bool WaterSurfaceAt(const UWorld* World, const FVector& Location, bool bWaves, float& OutZ);
 
 	/** Boat name for prompts (the item it was built from). */
-	FText GetDisplayName() const;
+	virtual FText GetDisplayName() const override;
+
+	/** On-board hold: the placeable's StorageSlots (0 = none, the plain raft). */
+	virtual int32 GetCapacity() const override;
+	virtual FVector GetOpenLocation() const override;
+	virtual float GetOpenReach() const override { return 170.f; }
+
+	/** This kind of boat's numbers (from its placeable), or null for a boat placed by hand. */
+	const UIoABoatData* GetBoatData() const;
+
+	/** What this boat can be improved into on the water (hammer in hand), or null. */
+	UIoARecipeData* GetUpgradeRecipe() const;
+
+	/** Server: turns it into the boat of Upgrade in place; riders stay aboard. False if someone is at the paddle. */
+	bool ApplyUpgrade(UIoARecipeData* Upgrade);
 
 	ACharacter* GetPilot() const { return Pilot; }
 
@@ -83,9 +99,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	float MinDepth = 35.f;
 
-	/** Half its length and width, where the waves are sampled to tilt it. */
+	/** Half its length and width before HullScale (the boat data sets it). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	FVector2D BaseHalfSize = FVector2D(195.f, 118.f);
+
+	/** Half its length and width as it floats (BaseHalfSize × HullScale), where the waves are sampled to tilt it. */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Boat")
 	FVector2D HalfSize = FVector2D(195.f, 118.f);
+
+	/** Where the on-board chest is opened from (hull units, like PilotSpot). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	FVector CargoSpot = FVector::ZeroVector;
 
 	/** Where the pilot stands, from the pivot (local; Z is the deck top): at the stern, by the rail. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
@@ -112,8 +136,12 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void OnRecipeApplied() override;
 
 private:
+	/** Copies the boat data and applies the hull scale, deck spots and board (idempotent). */
+	void ApplyBoatData();
+
 	UFUNCTION()
 	void OnRep_Pilot(ACharacter* OldPilot);
 

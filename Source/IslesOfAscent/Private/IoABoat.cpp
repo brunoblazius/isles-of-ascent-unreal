@@ -10,7 +10,9 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "IoABoatData.h"
 #include "IoAInventoryComponent.h"
+#include "IoAPlaceableData.h"
 #include "IoARecipeData.h"
 #include "IoAVitalsComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -100,6 +102,91 @@ bool AIoABoat::WaterSurfaceAt(const UWorld* World, const FVector& Location, bool
 	return true;
 }
 
+const UIoABoatData* AIoABoat::GetBoatData() const
+{
+	const UIoARecipeData* Built = GetRecipe();
+	return Built && Built->Placeable ? Built->Placeable->Boat.Get() : nullptr;
+}
+
+UIoARecipeData* AIoABoat::GetUpgradeRecipe() const
+{
+	const UIoABoatData* Data = GetBoatData();
+	return Data && Data->UpgradeTo && Data->UpgradeTo->Placeable && Data->UpgradeTo->Placeable->Boat ? Data->UpgradeTo.Get() : nullptr;
+}
+
+int32 AIoABoat::GetCapacity() const
+{
+	const UIoARecipeData* Built = GetRecipe();
+	return Built && Built->Placeable ? Built->Placeable->StorageSlots : 0;
+}
+
+FVector AIoABoat::GetOpenLocation() const
+{
+	return GetActorTransform().TransformPosition(CargoSpot);
+}
+
+void AIoABoat::OnRecipeApplied()
+{
+	ApplyBoatData();
+}
+
+void AIoABoat::ApplyBoatData()
+{
+	if (const UIoABoatData* Data = GetBoatData())
+	{
+		HullScale = Data->HullScale;
+		MaxSpeed = Data->MaxSpeed;
+		Acceleration = Data->Acceleration;
+		TurnSpeed = Data->TurnSpeed;
+		Draft = Data->Draft;
+		MinDepth = Data->MinDepth;
+		BaseHalfSize = Data->HalfSize;
+		PilotSpot = Data->PilotSpot;
+		RudderSpot = Data->RudderSpot;
+		CargoSpot = Data->CargoSpot;
+	}
+	// Absolute, not multiplied: the save stores the actor transform (scale included), so a loaded boat arrives
+	// already scaled and multiplying again would grow it on every save and load.
+	Mesh->SetWorldScale3D(FVector(HullScale));
+	HalfSize = BaseHalfSize * HullScale;
+	// PilotSpot is not scaled here: the hull is the root, so its transform already scales it.
+	// The board rides on the hull, but keeps its own size (2.4 m) when the hull is scaled up.
+	const FVector HullScale3D = Mesh->GetRelativeScale3D();
+	Rudder->SetRelativeLocation(RudderSpot);
+	Rudder->SetRelativeScale3D(FVector(1.f / HullScale3D.X, 1.f / HullScale3D.Y, 1.f / HullScale3D.Z));
+	UpdateRudder(0.f);
+	if (Pilot)
+	{
+		SeatPilot(Pilot, true);
+	}
+}
+
+bool AIoABoat::ApplyUpgrade(UIoARecipeData* Upgrade)
+{
+	if (!HasAuthority() || !Upgrade || Pilot)
+	{
+		return false;
+	}
+	// Whoever stands on the deck is lifted a little, so the new (taller) deck does not swallow their feet.
+	TArray<ACharacter*> Riders;
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		const UCharacterMovementComponent* Move = It->GetCharacterMovement();
+		if (Move && Move->GetMovementBaseObject() == Mesh)
+		{
+			Riders.Add(*It);
+		}
+	}
+	Setup(Upgrade);
+	for (ACharacter* Rider : Riders)
+	{
+		Rider->SetActorLocation(Rider->GetActorLocation() + FVector(0.f, 0.f, 40.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Rider->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	}
+	ForceNetUpdate();
+	return true;
+}
+
 FText AIoABoat::GetDisplayName() const
 {
 	const UIoARecipeData* Built = GetRecipe();
@@ -109,16 +196,7 @@ FText AIoABoat::GetDisplayName() const
 void AIoABoat::BeginPlay()
 {
 	Super::BeginPlay();
-	// Absolute, not multiplied: the save stores the actor transform (scale included), so a loaded boat arrives
-	// already scaled and multiplying again would grow it on every save and load.
-	Mesh->SetWorldScale3D(FVector(HullScale));
-	HalfSize *= HullScale;
-	// PilotSpot is not scaled here: the hull is the root, so its transform already scales it.
-	// The board rides on the hull, but keeps its own size (2.4 m) when the hull is scaled up.
-	const FVector HullScale3D = Mesh->GetRelativeScale3D();
-	Rudder->SetRelativeLocation(RudderSpot);
-	Rudder->SetRelativeScale3D(FVector(1.f / HullScale3D.X, 1.f / HullScale3D.Y, 1.f / HullScale3D.Z));
-	UpdateRudder(0.f);
+	ApplyBoatData();
 	Local.Position = FVector2D(GetActorLocation());
 	Local.Yaw = GetActorRotation().Yaw;
 	if (HasAuthority())

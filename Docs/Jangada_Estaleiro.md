@@ -25,7 +25,7 @@
 - Encalha quando a proa (ou a popa, de ré) chega em água com menos de `MinDepth` (35 cm).
 - Sem ninguém no remo, para devagar. Se quem rema morrer ou a jangada for desmontada, o remo fica livre.
 - É salva no mundo como qualquer construção (posição atual).
-- Ajustes em `IoABoat.h`: `MaxSpeed` (450 cm/s), `Acceleration`, `TurnSpeed`, `Draft`, `MinDepth`, `HalfSize`, `PilotSpot`.
+- Ajustes por barco no `UIoABoatData` (`/Game/IoA/Items/Boats/`): `MaxSpeed` (450 cm/s), `Acceleration`, `TurnSpeed`, `Draft`, `MinDepth`, `HalfSize`, `PilotSpot`, `RudderSpot`, `CargoSpot`. Os valores em `IoABoat.h` só valem para barco sem dados.
 - `HullScale` (1.15): aumenta casco, `HalfSize` e `PilotSpot` juntos no BeginPlay. Muda o tamanho de qualquer jangada sem refazer o modelo.
 - Teste com 2 jogadores (anfitrião e cliente, listen server): passou sem problemas visíveis em 15/12/2026.
 
@@ -49,11 +49,49 @@
 
 ## Pendências
 - A vela é só visual (não há vento).
-- Danos/afundar, âncora, baú da jangada; barco a vela (próxima etapa do plano).
-- Jangada aprimorada: ainda sem modelo importado (só os FBX `SM_Jangada_Aprimorada*`); ela vai herdar o `HullScale`.
+- Danos/afundar, âncora; barco a vela (próxima etapa do plano).
+- A cobertura da jangada aprimorada ainda não protege de nada: o jogo não tem chuva. Quando tiver, usar o telhado como abrigo.
 
 ## Pose no leme (15/12/2026)
 
 `UIoAHelmAnimInstance` monta a pose em código, no esqueleto-guia: o idle com os pés afastados, tronco um pouco inclinado e a mão direita no cabo da tábua, acompanhando o giro. A ferramenta na mão fica escondida enquanto pilota. `PilotSpot` passou para (-145, 8, 34).
 
 Conferido em PIE com o corpo masculino (parado, virando e ao soltar). Falta ver o corpo feminino e a janela do segundo jogador.
+
+## Jangada aprimorada (16/12/2026)
+
+### Como se joga
+1. Desbloqueie **Jangada Aprimorada** na árvore de tecnologia (depois da Jangada, 3 de conhecimento).
+2. Com o **martelo** na mão, chegue perto de uma jangada no mar: aparece "Melhorar para Jangada Aprimorada (20 Tábua, 10 Corda, 6 Tecido)". O aviso fica apagado se faltar material ou desbloqueio.
+3. **E** troca o modelo no mesmo lugar. Quem está em cima continua lá (sobe 40 cm e cai no convés novo). Não dá para melhorar com alguém remando.
+4. Embaixo da cobertura, perto das caixas: "Abrir baú da Jangada Aprimorada", 12 espaços, salvos com o mundo.
+
+### Peças
+| O quê | Onde |
+|---|---|
+| Dados do barco | `IoABoatData.h`; `DA_Boat_Jangada` (`UpgradeTo` = receita da melhoria), `DA_Boat_Jangada_Aprimorada` |
+| Barco com baú | `AIoABoat` agora deriva de `AIoAChest`: `GetCapacity` (StorageSlots do placeable), `GetOpenLocation` (`CargoSpot`), `GetOpenReach` (170) |
+| Troca de modelo | `AIoABuildPiece::OnRecipeApplied` (chamado no `OnRep_Recipe`, em todas as máquinas) → `AIoABoat::ApplyBoatData`; `AIoABoat::ApplyUpgrade` no servidor |
+| Melhoria pelo jogador | `UIoAInventoryComponent`: `BoatUpgradeFor`, `HasIngredients`, `Server_UpgradeBoat`; aviso em `IoAHudWidget.cpp` |
+| Menu do martelo | `IoABuildMenuWidget.cpp` esconde receitas de barco |
+| Assets | `DA_Placeable_Jangada_Aprimorada` (StorageSlots 12), `DA_Item_Jangada_Aprimorada`, `DA_Recipe_Jangada_Aprimorada` (melhoria, na `DA_TechTree`), `DA_Recipe_Jangada_Aprimorada_Posicionar`, ícone `T_Icon_Jangada_Aprimorada` |
+
+### Números
+| | Jangada | Aprimorada |
+|---|---|---|
+| Velocidade | 450 cm/s | 500 cm/s |
+| Profundidade mínima | 35 cm | 40 cm |
+| Calado | 15 | 20 |
+| Tamanho | 4,5 × 2,7 m (`HullScale` 1,15) | 5,5 × 3,3 m (`HullScale` 1,0) |
+| Baú | — | 12 espaços |
+
+Os materiais da melhoria (20 Tábua, 10 Corda, 6 Tecido) são uma proposta, para balancear.
+
+### Modelo
+- Referência: `SourceArt/Items/Reference/REF_Jangada_Aprimorada_Cobertura.png` (recorte em `_Recorte.png`): vela com âncora na proa, cobertura de tábuas sobre 4 postes na popa, caixas embaixo.
+- Meshy Premium no Blender → `blender/Itens/Barcos.blend`, objeto `SM_Jangada_Aprimorada`, reduzido de 3,88 milhões para 70 mil faces, fechado. Nanite desligado.
+- **Orientação:** popa em -X (cobertura, piloto e leme), mastro em +X. A primeira importação saiu ao contrário; foi girada 180° no Blender.
+- **Telhado:** subiu 80 cm no Blender (postes esticados): ~2,2 m livres na borda e ~2,8 m no meio, acima do convés de 0,6 m. Antes eram ~1,6 m e o personagem atravessava o telhado.
+- **Colisão:** o importador Interchange ignora malhas `UCX_`, então a colisão é posta por Python (`add_simple_collisions` + `agg_geom.box_elems`). São 9 caixas: convés, caixas de carga, 4 postes, mastro, pé do mastro e telhado. Ao reimportar o FBX, refazer as caixas.
+- O primeiro modelo do Meshy, sem cobertura, ficou oculto no `.blend` (`SM_Jangada_Aprimorada_SemCobertura`).
+- Ícone: render do Blender em modo `-b` (Eevee, fundo transparente, câmera ortográfica), em `SourceArt/UI/Icons/T_Icon_Jangada_Aprimorada.png`.
