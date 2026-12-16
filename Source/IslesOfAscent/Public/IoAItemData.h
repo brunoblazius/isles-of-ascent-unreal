@@ -51,6 +51,24 @@ struct FIoAItemStack
 	int32 Count = 1;
 };
 
+/** One swing of a weapon's combo. */
+USTRUCT(BlueprintType)
+struct FIoAAttackStep
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack")
+	TObjectPtr<UAnimMontage> Montage = nullptr;
+
+	/** Seconds into the montage when the weapon connects. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = 0))
+	float ImpactTime = 0.45f;
+
+	/** Multiplies the weapon's AttackDamage (a finisher hits harder). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = 0))
+	float DamageScale = 1.f;
+};
+
 /**
  * One kind of item (resource, tool, clothing piece). New items are new assets of this class;
  * no code changes are needed to add them.
@@ -114,6 +132,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "bUseHoldWhenUsing"))
 	FTransform UseHoldOffset;
 
+	/** HeldMesh rides on the visible body's hand, so it sits in the fingers the player sees: at CarryHoldOffset for idle,
+	 *  walk and run, and at UseHoldOffset (if bUseHoldWhenUsing) while UseMontage plays. HoldOffset is then unused. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	bool bCarryOnBodyHand = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "bCarryOnBodyHand"))
+	FTransform CarryHoldOffset;
+
 	/** While held, the body's hands follow the animation (fingers close on the shaft) instead of the fixed fists. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bAnimatedHands = false;
@@ -129,6 +155,27 @@ public:
 	/** How far a swing reaches an animal (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand", ClampMin = 0))
 	float AttackReach = 200.f;
+
+	/**
+	 * Swings in order: pressing again before one ends (plus ComboGrace) goes on to the next, then back to the first.
+	 * Empty: every swing is UseMontage.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	TArray<FIoAAttackStep> AttackCombo;
+
+	/** Seconds after a combo swing ends in which the next press still continues the combo. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand", ClampMin = 0))
+	float ComboGrace = 0.35f;
+
+	/** Played instead of the body's flinch when the holder is hurt (a spear-ready recoil). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	TObjectPtr<UAnimMontage> HitReactMontage = nullptr;
+
+	/** UseMontage or one of the combo's swings. */
+	bool IsUseMontage(const UAnimMontage* Montage) const
+	{
+		return Montage && (Montage == UseMontage || AttackCombo.ContainsByPredicate([Montage](const FIoAAttackStep& Step) { return Step.Montage == Montage; }));
+	}
 
 	/** In the hand, opens the build menu (right click) and places pieces (left click). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))

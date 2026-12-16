@@ -1,0 +1,534 @@
+#include "IoABoat.h"
+
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "IoAHelmAnimInstance.h"
+#include "UObject/ConstructorHelpers.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "IoABoatData.h"
+#include "IoAInventoryComponent.h"
+#include "IoAPlaceableData.h"
+#include "IoARecipeData.h"
+#include "IoAVitalsComponent.h"
+#include "Net/UnrealNetwork.h"
+#include "WaterBodyActor.h"
+#include "WaterBodyComponent.h"
+
+namespace
+{
+	/** The ocean of this world (the first one found), remembered per world. */
+	const UWaterBodyComponent* FindOcean(const UWorld* World)
+	{
+		static TWeakObjectPtr<const UWorld> CachedWorld;
+		static TWeakObjectPtr<const UWaterBodyComponent> CachedOcean;
+		if (CachedWorld.Get() != World || !CachedOcean.IsValid())
+		{
+			CachedWorld = World;
+			CachedOcean = nullptr;
+			for (TActorIterator<AWaterBody> It(const_cast<UWorld*>(World)); It; ++It)
+			{
+				const UWaterBodyComponent* Body = It->GetWaterBodyComponent();
+				if (Body && It->GetWaterBodyType() == EWaterBodyType::Ocean)
+				{
+					CachedOcean = Body;
+					break;
+				}
+			}
+		}
+		return CachedOcean.Get();
+	}
+
+	/** The tool in the pilot's hand is put away while they hold the steering board (same hand). */
+	void ShowHeldTool(const ACharacter* Who, bool bShow)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Parts(Who);
+		for (UStaticMeshComponent* Part : Parts)
+		{
+			if (Part->GetFName() == TEXT("HeldTool"))
+			{
+				Part->SetVisibility(bShow && Part->GetStaticMesh() != nullptr);
+			}
+		}
+	}
+
+	FVector2D Heading(float Yaw)
+	{
+		const float Radians = FMath::DegreesToRadians(Yaw);
+		return FVector2D(FMath::Cos(Radians), FMath::Sin(Radians));
+	}
+}
+
+AIoABoat::AIoABoat()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	SetReplicateMovement(false);  // the boat's own state replicates instead; height and tilt come from the local waves
+	SetNetUpdateFrequency(30.f);
+	Mesh->SetMobility(EComponentMobility::Movable);
+
+	Rudder = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rudder"));
+	Rudder->SetupAttachment(Mesh);
+	Rudder->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Rudder->SetCanEverAffectNavigation(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RudderMesh(TEXT("/Game/IoA/Items/Meshes/SM_Leme_Jangada.SM_Leme_Jangada"));
+	if (RudderMesh.Succeeded())
+	{
+		Rudder->SetStaticMesh(RudderMesh.Object);
+	}
+}
+
+bool AIoABoat::WaterSurfaceAt(const UWorld* World, const FVector& Location, bool bWaves, float& OutZ)
+{
+	const UWaterBodyComponent* Ocean = World ? FindOcean(World) : nullptr;
+	if (!Ocean)
+	{
+		return false;
+	}
+	EWaterBodyQueryFlags Flags = EWaterBodyQueryFlags::ComputeLocation | EWaterBodyQueryFlags::IgnoreExclusionVolumes;
+	if (bWaves)
+	{
+		Flags |= EWaterBodyQueryFlags::IncludeWaves;
+	}
+	const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> Result = Ocean->TryQueryWaterInfoClosestToWorldLocation(Location, Flags);
+	if (Result.HasError())
+	{
+		return false;
+	}
+	OutZ = bWaves ? Result.GetValue().GetWaterSurfaceLocation().Z : Result.GetValue().GetWaterPlaneLocation().Z;
+	return true;
+}
+
+const UIoABoatData* AIoABoat::GetBoatData() const
+{
+	const UIoARecipeData* Built = GetRecipe();
+	return Built && Built->Placeable ? Built->Placeable->Boat.Get() : nullptr;
+}
+
+UIoARecipeData* AIoABoat::GetUpgradeRecipe() const
+{
+	const UIoABoatData* Data = GetBoatData();
+	return Data && Data->UpgradeTo && Data->UpgradeTo->Placeable && Data->UpgradeTo->Placeable->Boat ? Data->UpgradeTo.Get() : nullptr;
+}
+
+int32 AIoABoat::GetCapacity() const
+{
+	const UIoARecipeData* Built = GetRecipe();
+	return Built && Built->Placeable ? Built->Placeable->StorageSlots : 0;
+}
+
+FVector AIoABoat::GetOpenLocation() const
+{
+	return GetActorTransform().TransformPosition(CargoSpot);
+}
+
+void AIoABoat::OnRecipeApplied()
+{
+	ApplyBoatData();
+}
+
+void AIoABoat::ApplyBoatData()
+{
+	if (const UIoABoatData* Data = GetBoatData())
+	{
+		HullScale = Data->HullScale;
+		MaxSpeed = Data->MaxSpeed;
+		Acceleration = Data->Acceleration;
+		TurnSpeed = Data->TurnSpeed;
+		Draft = Data->Draft;
+		MinDepth = Data->MinDepth;
+		BaseHalfSize = Data->HalfSize;
+		PilotSpot = Data->PilotSpot;
+		RudderSpot = Data->RudderSpot;
+		CargoSpot = Data->CargoSpot;
+	}
+	// Absolute, not multiplied: the save stores the actor transform (scale included), so a loaded boat arrives
+	// already scaled and multiplying again would grow it on every save and load.
+	Mesh->SetWorldScale3D(FVector(HullScale));
+	HalfSize = BaseHalfSize * HullScale;
+	// PilotSpot is not scaled here: the hull is the root, so its transform already scales it.
+	// The board rides on the hull, but keeps its own size (2.4 m) when the hull is scaled up.
+	const FVector HullScale3D = Mesh->GetRelativeScale3D();
+	Rudder->SetRelativeLocation(RudderSpot);
+	Rudder->SetRelativeScale3D(FVector(1.f / HullScale3D.X, 1.f / HullScale3D.Y, 1.f / HullScale3D.Z));
+	UpdateRudder(0.f);
+	if (Pilot)
+	{
+		SeatPilot(Pilot, true);
+	}
+}
+
+bool AIoABoat::ApplyUpgrade(UIoARecipeData* Upgrade)
+{
+	if (!HasAuthority() || !Upgrade || Pilot)
+	{
+		return false;
+	}
+	// Whoever stands on the deck is lifted a little, so the new (taller) deck does not swallow their feet.
+	TArray<ACharacter*> Riders;
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		const UCharacterMovementComponent* Move = It->GetCharacterMovement();
+		if (Move && Move->GetMovementBaseObject() == Mesh)
+		{
+			Riders.Add(*It);
+		}
+	}
+	Setup(Upgrade);
+	for (ACharacter* Rider : Riders)
+	{
+		Rider->SetActorLocation(Rider->GetActorLocation() + FVector(0.f, 0.f, 40.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Rider->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	}
+	ForceNetUpdate();
+	return true;
+}
+
+FText AIoABoat::GetDisplayName() const
+{
+	const UIoARecipeData* Built = GetRecipe();
+	return Built && Built->Result && !Built->Result->DisplayName.IsEmpty() ? Built->Result->DisplayName : FText::FromString(TEXT("Jangada"));
+}
+
+void AIoABoat::BeginPlay()
+{
+	Super::BeginPlay();
+	ApplyBoatData();
+	Local.Position = FVector2D(GetActorLocation());
+	Local.Yaw = GetActorRotation().Yaw;
+	if (HasAuthority())
+	{
+		Net = Local;
+		bNetReceived = true;
+	}
+}
+
+void AIoABoat::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Taken down or unloaded with someone at the paddle: let them go first.
+	if (Pilot)
+	{
+		SeatPilot(Pilot, false);
+		Pilot = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AIoABoat::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AIoABoat, Pilot);
+	DOREPLIFETIME(AIoABoat, Net);
+}
+
+bool AIoABoat::IsLocallyPiloted() const
+{
+	return Pilot && Pilot->IsLocallyControlled();
+}
+
+bool AIoABoat::Board(ACharacter* Who)
+{
+	if (!Who || (Pilot && Pilot != Who))
+	{
+		return false;
+	}
+	Pilot = Who;
+	Net = Local;
+	SeatPilot(Who, true);
+	ForceNetUpdate();
+	return true;
+}
+
+void AIoABoat::Leave()
+{
+	if (ACharacter* Old = Pilot)
+	{
+		Pilot = nullptr;
+		SeatPilot(Old, false);
+		ForceNetUpdate();
+	}
+}
+
+void AIoABoat::OnRep_Pilot(ACharacter* OldPilot)
+{
+	if (OldPilot && OldPilot != Pilot)
+	{
+		SeatPilot(OldPilot, false);
+	}
+	if (Pilot)
+	{
+		SeatPilot(Pilot, true);
+	}
+}
+
+void AIoABoat::OnRep_Net()
+{
+	NetAge = 0.f;
+	if (!bNetReceived)
+	{
+		Local = Net;
+		bNetReceived = true;
+	}
+}
+
+void AIoABoat::ReceiveState(const FIoABoatState& InState)
+{
+	// One update covers a fraction of a second: anything farther than a second of top speed is refused.
+	if (FVector2D::Distance(InState.Position, Net.Position) > MaxSpeed + 200.f)
+	{
+		return;
+	}
+	Net = InState;
+	Net.Speed = FMath::Clamp(Net.Speed, -MaxSpeed, MaxSpeed);
+	NetAge = 0.f;
+}
+
+void AIoABoat::SeatPilot(ACharacter* Who, bool bSeat)
+{
+	if (!Who)
+	{
+		return;
+	}
+	UCharacterMovementComponent* Move = Who->GetCharacterMovement();
+	const float HalfHeight = Who->GetCapsuleComponent() ? Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
+	if (bSeat)
+	{
+		if (Move)
+		{
+			// The boat carries the pilot; their movement keys only pile up input for Steer to read.
+			Move->StopMovementImmediately();
+			Move->DisableMovement();
+			Move->SetComponentTickEnabled(false);
+		}
+		Who->MoveIgnoreActorAdd(this);
+		Mesh->IgnoreActorWhenMoving(Who, true);
+		Who->AttachToComponent(Mesh, FAttachmentTransformRules::KeepWorldTransform);
+		// Relative to the (scaled) hull: keep the character's own height by undoing the hull scale on it.
+		const float HullZ = FMath::Max(Mesh->GetRelativeScale3D().Z, KINDA_SMALL_NUMBER);
+		Who->SetActorRelativeLocation(PilotSpot + FVector(0.f, 0.f, HalfHeight / HullZ));
+		Who->SetActorRelativeRotation(FRotator::ZeroRotator);
+	}
+	else
+	{
+		if (Who->GetAttachParentActor() == this)
+		{
+			Who->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		}
+		// Stand up on the deck, upright.
+		const FVector Deck = GetActorTransform().TransformPosition(PilotSpot);
+		Who->SetActorLocationAndRotation(Deck + FVector(0.f, 0.f, HalfHeight + 5.f), FRotator(0.f, GetActorRotation().Yaw, 0.f));
+		Who->MoveIgnoreActorRemove(this);
+		ShowHeldTool(Who, true);
+		if (USkeletalMeshComponent* Leader = Who->GetMesh(); Leader && PilotAnimBefore
+			&& Leader->GetAnimClass() == UIoAHelmAnimInstance::StaticClass())
+		{
+			Leader->SetAnimInstanceClass(PilotAnimBefore);
+		}
+		Mesh->IgnoreActorWhenMoving(Who, false);
+		if (Move)
+		{
+			Move->SetComponentTickEnabled(true);
+			Move->SetMovementMode(MOVE_Falling);
+		}
+	}
+}
+
+bool AIoABoat::IsDeepEnough(const FVector2D& At) const
+{
+	float Sea = 0.f;
+	if (!WaterSurfaceAt(GetWorld(), FVector(At, 0.f), false, Sea))
+	{
+		return true;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IoABoatDepth), false, this);
+	if (Pilot)
+	{
+		Params.AddIgnoredActor(Pilot);
+	}
+	// Look for the sea bed, past the water surface itself, pawns and other boats.
+	for (int32 Attempt = 0; Attempt < 6; ++Attempt)
+	{
+		FHitResult Hit;
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, FVector(At, Sea + 200.f), FVector(At, Sea - 3000.f), ECC_Visibility, Params))
+		{
+			return true;
+		}
+		const AActor* Other = Hit.GetActor();
+		if (Other && (Other->IsA<AWaterBody>() || Other->IsA<APawn>() || Other->IsA<AIoABoat>()))
+		{
+			Params.AddIgnoredActor(Other);
+			continue;
+		}
+		return Sea - Hit.ImpactPoint.Z >= MinDepth;
+	}
+	return true;
+}
+
+void AIoABoat::Steer(float DeltaSeconds)
+{
+	// The character Blueprint adds movement along the camera: turn it back into the keys (W/S paddle, A/D turn).
+	const FVector Input = Pilot->ConsumeMovementInputVector();
+	const FVector Keys = FRotator(0.f, Pilot->GetControlRotation().Yaw, 0.f).UnrotateVector(Input);
+	const float Throttle = FMath::Clamp(Keys.X, -1.f, 1.f);
+	const float Turn = FMath::Clamp(Keys.Y, -1.f, 1.f);
+
+	const float Target = Throttle >= 0.f ? Throttle * MaxSpeed : Throttle * MaxSpeed * 0.4f;
+	const float Rate = FMath::Abs(Target) < FMath::Abs(Local.Speed) ? Acceleration * 1.5f : Acceleration;
+	Local.Speed = FMath::FInterpConstantTo(Local.Speed, Target, DeltaSeconds, Rate);
+	// Paddling turns it even when it is still, a bit faster once it moves.
+	const float Grip = FMath::Lerp(0.5f, 1.f, FMath::Clamp(FMath::Abs(Local.Speed) / (MaxSpeed * 0.5f), 0.f, 1.f));
+	Local.TurnRate = Turn * TurnSpeed * Grip;
+}
+
+void AIoABoat::Advance(float DeltaSeconds)
+{
+	Local.Yaw = FRotator::NormalizeAxis(Local.Yaw + Local.TurnRate * DeltaSeconds);
+	if (FMath::Abs(Local.Speed) < 1.f)
+	{
+		return;
+	}
+	const FVector2D Dir = Heading(Local.Yaw);
+	const FVector2D Next = Local.Position + Dir * Local.Speed * DeltaSeconds;
+	// The bow (or the stern, backing up) is what runs aground.
+	const FVector2D Front = Next + Dir * HalfSize.X * FMath::Sign(Local.Speed);
+	if (IsDeepEnough(Front))
+	{
+		Local.Position = Next;
+	}
+	else
+	{
+		Local.Speed = 0.f;
+	}
+}
+
+void AIoABoat::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (HasAuthority() && Pilot)
+	{
+		// The pilot died or left the game: the boat is free again.
+		const UIoAVitalsComponent* Vitals = IsValid(Pilot) ? Pilot->FindComponentByClass<UIoAVitalsComponent>() : nullptr;
+		if (!IsValid(Pilot) || (Vitals && Vitals->IsDead()) || Pilot->GetAttachParentActor() != this)
+		{
+			Leave();
+		}
+	}
+
+	if (IsLocallyPiloted())
+	{
+		Steer(DeltaSeconds);
+		Advance(DeltaSeconds);
+		if (HasAuthority())
+		{
+			Net = Local;
+		}
+		else if ((SendTimer -= DeltaSeconds) <= 0.f)
+		{
+			SendTimer = 1.f / 15.f;
+			if (UIoAInventoryComponent* Inv = Pilot->FindComponentByClass<UIoAInventoryComponent>())
+			{
+				Inv->SendBoatState(this, Local);
+			}
+		}
+	}
+	else if (HasAuthority() && !Pilot)
+	{
+		// Nobody paddling: it glides to a stop.
+		Local.Speed = FMath::FInterpConstantTo(Local.Speed, 0.f, DeltaSeconds, Acceleration);
+		Local.TurnRate = FMath::FInterpConstantTo(Local.TurnRate, 0.f, DeltaSeconds, TurnSpeed * 2.f);
+		Advance(DeltaSeconds);
+		Net = Local;
+	}
+	else if (bNetReceived)
+	{
+		// Someone else steers: follow their last report, carried forward a little so it doesn't lag behind.
+		NetAge += DeltaSeconds;
+		const float Ahead = FMath::Min(NetAge, 0.5f);
+		const FVector2D Target = Net.Position + Heading(Net.Yaw) * Net.Speed * Ahead;
+		const float TargetYaw = Net.Yaw + Net.TurnRate * Ahead;
+		if (FVector2D::Distance(Local.Position, Target) > 800.f)
+		{
+			Local.Position = Target;
+			Local.Yaw = TargetYaw;
+		}
+		const float Alpha = 1.f - FMath::Exp(-8.f * DeltaSeconds);
+		Local.Position = FMath::Lerp(Local.Position, Target, Alpha);
+		Local.Yaw = FRotator::NormalizeAxis(Local.Yaw + FMath::FindDeltaAngleDegrees(Local.Yaw, TargetYaw) * Alpha);
+		Local.Speed = Net.Speed;
+		Local.TurnRate = Net.TurnRate;
+	}
+
+	Float(DeltaSeconds);
+	UpdateRudder(DeltaSeconds);
+	UpdatePilotPose();
+}
+
+void AIoABoat::UpdatePilotPose()
+{
+	USkeletalMeshComponent* Leader = Pilot ? Pilot->GetMesh() : nullptr;
+	if (Pilot)
+	{
+		ShowHeldTool(Pilot, false);  // every tick: equipping something shows it again
+	}
+	if (!Leader || Leader->GetAnimClass() == UIoAHelmAnimInstance::StaticClass())
+	{
+		return;
+	}
+	PilotAnimBefore = Leader->GetAnimClass();
+	Leader->SetAnimInstanceClass(UIoAHelmAnimInstance::StaticClass());
+	if (UIoAHelmAnimInstance* Helm = Cast<UIoAHelmAnimInstance>(Leader->GetAnimInstance()))
+	{
+		Helm->Board = Rudder;
+	}
+}
+
+void AIoABoat::UpdateRudder(float DeltaSeconds)
+{
+	// Like a tiller: the handle goes the opposite way of the turn (left to turn right). Everyone has TurnRate.
+	const float Turn = TurnSpeed > 0.f ? FMath::Clamp(Local.TurnRate / TurnSpeed, -1.f, 1.f) : 0.f;
+	RudderAngle = DeltaSeconds > 0.f ? FMath::FInterpTo(RudderAngle, -Turn * RudderSwing, DeltaSeconds, 6.f) : -Turn * RudderSwing;
+	// The board stands up along Z with its blade across Y: turn the blade along the keel, lean the handle forward
+	// towards the pilot, then swing it around the lashing.
+	const FQuat Blade(FVector::UpVector, UE_HALF_PI);
+	const FQuat Lean(FVector::RightVector, FMath::DegreesToRadians(RudderTilt));
+	const FQuat Swing(FVector::UpVector, FMath::DegreesToRadians(RudderAngle));
+	Rudder->SetRelativeRotation(Swing * Lean * Blade);
+}
+
+void AIoABoat::Float(float DeltaSeconds)
+{
+	const UWorld* World = GetWorld();
+	const FRotator Facing(0.f, Local.Yaw, 0.f);
+	const FVector Center(Local.Position, 0.f);
+	const FVector Fwd = Facing.RotateVector(FVector::ForwardVector) * HalfSize.X;
+	const FVector Side = Facing.RotateVector(FVector::RightVector) * HalfSize.Y;
+	float Mid = 0.f, Bow = 0.f, Stern = 0.f, Port = 0.f, Starboard = 0.f;
+	if (!WaterSurfaceAt(World, Center, true, Mid))
+	{
+		SetActorLocationAndRotation(FVector(Local.Position, GetActorLocation().Z), Facing);
+		return;
+	}
+	WaterSurfaceAt(World, Center + Fwd, true, Bow);
+	WaterSurfaceAt(World, Center - Fwd, true, Stern);
+	WaterSurfaceAt(World, Center - Side, true, Port);
+	WaterSurfaceAt(World, Center + Side, true, Starboard);
+
+	// A raft sits on the average of the water under it and leans with the slope, softened so it doesn't jitter.
+	const float Height = (Mid + Bow + Stern + Port + Starboard) / 5.f;
+	const float Pitch = FMath::RadiansToDegrees(FMath::Atan2(Bow - Stern, 2.f * HalfSize.X)) * 0.7f;
+	const float Roll = -FMath::RadiansToDegrees(FMath::Atan2(Starboard - Port, 2.f * HalfSize.Y)) * 0.7f;
+	if (!bFloatReady)
+	{
+		FloatZ = Height;
+		FloatTilt = FRotator(Pitch, 0.f, Roll);
+		bFloatReady = true;
+	}
+	FloatZ = FMath::FInterpTo(FloatZ, Height, DeltaSeconds, 3.f);
+	FloatTilt.Pitch = FMath::FInterpTo(FloatTilt.Pitch, Pitch, DeltaSeconds, 3.f);
+	FloatTilt.Roll = FMath::FInterpTo(FloatTilt.Roll, Roll, DeltaSeconds, 3.f);
+	SetActorLocationAndRotation(FVector(Local.Position, FloatZ - Draft), FRotator(FloatTilt.Pitch, Local.Yaw, FloatTilt.Roll));
+}

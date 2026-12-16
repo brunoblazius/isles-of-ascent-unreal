@@ -1,7 +1,11 @@
 #include "IoAAnimal.h"
 
 #include "Animation/AnimSequence.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "IoAHitShake.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -68,23 +72,36 @@ void AIoAAnimal::ThinkServer(float DeltaSeconds)
 	if (Now >= NextLookTime)
 	{
 		NextLookTime = Now + LookInterval;
-		const bool bAngry = Now < AngryUntil && Health > MaxHealth * 0.3f;
+		const bool bHealthy = Health > MaxHealth * FleeHealthFraction;
+		const bool bAngry = Now < AngryUntil && bHealthy;
 		AActor* Near = NearestPlayer(bAngry ? NoticeRange * 3.f : NoticeRange);
 		if (Near)
 		{
 			Threat = Near;
 			if (bAngry)
 			{
-				Mood = EMood::Charge;
+				if (Mood != EMood::Backoff)
+				{
+					Mood = EMood::Charge;
+				}
 			}
-			else if (Mood != EMood::Flee)
+			else if (Mood != EMood::Flee && Mood != EMood::Warn)
 			{
-				Mood = EMood::Flee;
-				MoodUntil = Now + 5.f;
+				// A new encounter: a bold one stands its ground and warns before charging; the rest run.
 				bEating = false;
+				if (bHealthy && FMath::FRand() < Aggression)
+				{
+					Mood = EMood::Warn;
+					MoodUntil = Now + WarnTime;
+				}
+				else
+				{
+					Mood = EMood::Flee;
+					MoodUntil = Now + 5.f;
+				}
 			}
 		}
-		else if (Mood == EMood::Charge || (Mood == EMood::Flee && Now >= MoodUntil))
+		else if (Mood == EMood::Charge || Mood == EMood::Backoff || Mood == EMood::Warn || (Mood == EMood::Flee && Now >= MoodUntil))
 		{
 			Threat.Reset();
 			StartRest();
@@ -120,6 +137,33 @@ void AIoAAnimal::ThinkServer(float DeltaSeconds)
 				Away = (Away + (Home - GetActorLocation()).GetSafeNormal2D() * 1.5f).GetSafeNormal2D();
 			}
 			MoveTowards(GetActorLocation() + Away * 500.f, RunSpeed);
+		}
+		break;
+	case EMood::Warn:
+		if (const AActor* Target = Threat.Get())
+		{
+			// Stands facing the player; charges when the warning runs out or the player steps right up.
+			const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+			SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.f, ToTarget.Rotation().Yaw, 0.f), DeltaSeconds, 8.f));
+			if (Now >= MoodUntil || ToTarget.Size2D() < AttackRange * 1.5f)
+			{
+				Mood = EMood::Charge;
+				AngryUntil = Now + 12.f;
+			}
+		}
+		break;
+	case EMood::Backoff:
+		if (const AActor* From = Threat.Get())
+		{
+			// A few steps back after goring, then in again: the player's window to strike.
+			if (Now >= MoodUntil)
+			{
+				Mood = EMood::Charge;
+			}
+			else
+			{
+				MoveTowards(GetActorLocation() + (GetActorLocation() - From->GetActorLocation()).GetSafeNormal2D() * 300.f, WalkSpeed * 1.6f);
+			}
 		}
 		break;
 	case EMood::Charge:
@@ -183,6 +227,9 @@ void AIoAAnimal::Attack(AActor* Victim)
 	const FVector ToVictim = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 	SetActorRotation(ToVictim.Rotation());
 	PlayOnce(AttackAnim);
+	// After the gore it steps back before charging again (OneShotUntil now ends with the attack animation).
+	Mood = EMood::Backoff;
+	MoodUntil = FMath::Max(OneShotUntil, GetWorld()->GetTimeSeconds()) + BackoffTime;
 	// The tusks land partway through; a victim who stepped away by then is missed.
 	TWeakObjectPtr<AActor> WeakVictim = Victim;
 	FTimerHandle Timer;
@@ -192,27 +239,34 @@ void AIoAAnimal::Attack(AActor* Victim)
 		UIoAVitalsComponent* Vitals = Target ? Target->FindComponentByClass<UIoAVitalsComponent>() : nullptr;
 		if (!bDead && Vitals && FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) <= AttackRange * 1.3f)
 		{
-			Vitals->ApplyDamage(AttackDamage);
+			Vitals->TakeBlow(AttackDamage, this);
 		}
 	}), FMath::Max(AttackImpactDelay, 0.01f), false);
 }
 
-void AIoAAnimal::TakeHit(float Damage, AActor* From)
+void AIoAAnimal::TakeHit(float Damage, AActor* From, bool bHeavy)
 {
 	if (!HasAuthority() || bDead || Damage <= 0.f)
 	{
 		return;
 	}
-	Health -= Damage;
+	Health = FMath::Max(0.f, Health - Damage);
+
+	// The number pops where the weapon met the body: its near side, a little up.
+	const FVector Away = From ? (GetActorLocation() - From->GetActorLocation()).GetSafeNormal2D() : GetActorForwardVector();
+	const FVector Where = GetActorLocation() - Away * GetCapsuleComponent()->GetScaledCapsuleRadius() + FVector(0.f, 0.f, 25.f);
+	Multicast_Hit(Damage, Where, bHeavy, From);
+
 	if (Health <= 0.f)
 	{
 		Die();
 		return;
 	}
+	LaunchCharacter(Away * HitKnockback * (bHeavy ? 2.f : 1.f) + FVector(0.f, 0.f, bHeavy ? 120.f : 0.f), true, false);
 	PlayOnce(HitAnim);
 	Threat = From;
 	bEating = false;
-	if (FMath::FRand() < ChargeChance && Health > MaxHealth * 0.3f)
+	if (FMath::FRand() < ChargeChance && Health > MaxHealth * FleeHealthFraction)
 	{
 		Mood = EMood::Charge;
 		AngryUntil = GetWorld()->GetTimeSeconds() + 12.f;
@@ -222,6 +276,55 @@ void AIoAAnimal::TakeHit(float Damage, AActor* From)
 		Mood = EMood::Flee;
 		MoodUntil = GetWorld()->GetTimeSeconds() + 6.f;
 	}
+}
+
+void AIoAAnimal::Multicast_Hit_Implementation(float Damage, FVector_NetQuantize Where, bool bHeavy, AActor* Attacker)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	Popups.RemoveAll([Now](const FDamagePopup& Popup) { return Now - Popup.Born > 2.f; });
+	Popups.Add({ Where, Damage, bHeavy, Now });
+	ShowBarUntil = Now + BarShowTime;
+
+	if (HitFlashMaterial)
+	{
+		GetMesh()->SetOverlayMaterial(HitFlashMaterial);
+		GetWorldTimerManager().SetTimer(FlashTimer, FTimerDelegate::CreateWeakLambda(this, [this]
+		{
+			GetMesh()->SetOverlayMaterial(nullptr);
+		}), bHeavy ? 0.16f : 0.1f, false);
+	}
+
+	const float Freeze = HitStop * (bHeavy ? 2.f : 1.f);
+	FreezeAnimation(this, Freeze);
+	FreezeAnimation(Attacker, Freeze);
+
+	// The attacker's own camera kicks.
+	const APawn* AttackerPawn = Cast<APawn>(Attacker);
+	if (APlayerController* PC = AttackerPawn ? Cast<APlayerController>(AttackerPawn->GetController()) : nullptr; PC && PC->IsLocalController() && PC->PlayerCameraManager)
+	{
+		PC->PlayerCameraManager->StartCameraShake(UIoAHitShake::StaticClass(), bHeavy ? 1.8f : 1.f);
+	}
+}
+
+void AIoAAnimal::FreezeAnimation(AActor* Who, float Seconds)
+{
+	const ACharacter* Character = Cast<ACharacter>(Who);
+	USkeletalMeshComponent* Body = Character ? Character->GetMesh() : nullptr;
+	if (!Body || Seconds <= 0.f)
+	{
+		return;
+	}
+	// Only the pose stops (movement and the server's simulation go on), so nothing has to be corrected over the network.
+	Body->GlobalAnimRateScale = 0.f;
+	TWeakObjectPtr<USkeletalMeshComponent> WeakMesh = Body;
+	FTimerHandle Timer;
+	GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [WeakMesh]
+	{
+		if (WeakMesh.IsValid())
+		{
+			WeakMesh->GlobalAnimRateScale = 1.f;
+		}
+	}), Seconds, false);
 }
 
 void AIoAAnimal::Die()
@@ -349,4 +452,5 @@ void AIoAAnimal::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIoAAnimal, bDead);
 	DOREPLIFETIME(AIoAAnimal, bEating);
+	DOREPLIFETIME(AIoAAnimal, Health);
 }

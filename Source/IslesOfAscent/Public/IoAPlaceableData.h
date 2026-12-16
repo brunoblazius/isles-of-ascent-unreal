@@ -5,6 +5,7 @@
 #include "IoAPlaceableData.generated.h"
 
 class AIoABuildPiece;
+class UIoABoatData;
 class UStaticMesh;
 
 /** How a piece lines up when it is placed. Grid pieces use a 2 m world grid. */
@@ -39,7 +40,9 @@ enum class EIoASnap : uint8
 	/** Under the trapdoor being aimed at, from the floor below up to its opening, stretched to fit (hand ladders). */
 	Ladder,
 	/** Exactly over the piece being aimed at, which must be an OverlayOn piece (handrails on corner stairs). */
-	Overlay
+	Overlay,
+	/** On the sea surface where the view meets it, in water deep enough to float (rafts, boats). */
+	Water
 };
 
 /** Which tab of the hammer menu a piece is listed under. */
@@ -104,4 +107,8 @@ public:
 	/** Share of the cost given back when it is taken down. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (ClampMin = 0, ClampMax = 1))
 	float RefundFraction = 0.5f;
+
+	/** Boats (PieceClass AIoABoat): speed, size and deck spots of this kind of boat. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
+	TObjectPtr<UIoABoatData> Boat = nullptr;
 };

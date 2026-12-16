@@ -15,6 +15,7 @@
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
 #include "IoABed.h"
+#include "IoABoat.h"
 #include "IoAAnimal.h"
 #include "IoAChest.h"
 #include "IoAVitalsComponent.h"
@@ -230,6 +231,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		return;
 	}
 
+	if (const AIoABoat* Piloted = Inv && !bPanelOpen ? Inv->PilotedBoat() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Sair da {0}   (W/S: remar, A/D: virar)")), Piloted->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
 	if (const AIoADoor* Door = Build && !bPanelOpen ? Build->DoorInView() : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
@@ -248,10 +258,44 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		return;
 	}
 
+	// Same order as E: a chest (or a boat's hold) comes before the bed and the paddle.
+	if (const AIoAChest* Chest = Inv && !bPanelOpen ? Inv->ChestInReach() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(Chest->IsA<AIoABoat>() ? TEXT("Abrir baú da {0}") : TEXT("Abrir {0}")), Chest->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
 	if (const AIoABed* Bed = Inv && !bPanelOpen ? Inv->BedInReach() : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Dormir na {0} (renascer aqui e salvar)")), Bed->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoABoat* Boat = Inv && !bPanelOpen ? Inv->BoatInReach() : nullptr)
+	{
+		if (const UIoARecipeData* Upgrade = Inv->BoatUpgradeFor(Boat))
+		{
+			// Hammer in hand: E improves it. Lists the cost, dim while something is missing.
+			FString Cost;
+			for (const FIoAItemStack& Ingredient : Upgrade->Ingredients)
+			{
+				Cost += FString::Printf(TEXT("%s%d %s"), Cost.IsEmpty() ? TEXT("") : TEXT(", "), Ingredient.Count, *IoAUI::ItemName(Ingredient.Item).ToString());
+			}
+			const FText Into = Upgrade->Result ? Upgrade->Result->DisplayName : FText::FromString(TEXT("barco melhor"));
+			PromptKey->SetText(FText::FromString(TEXT("E")));
+			PromptText->SetText(FText::Format(FText::FromString(TEXT("Melhorar para {0}  ({1})")), Into, FText::FromString(Cost)));
+			PromptText->SetColorAndOpacity(FSlateColor(Inv->HasIngredients(Upgrade) && Inv->IsRecipeUnlocked(Upgrade) ? IoAUI::Text : IoAUI::TextDim));
+			Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+			return;
+		}
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Remar na {0}")), Boat->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
@@ -271,15 +315,6 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("Clique")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Atacar {0}")), Prey->GetDisplayName()));
-		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
-		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
-		return;
-	}
-
-	if (const AIoAChest* Chest = Inv && !bPanelOpen ? Inv->ChestInReach() : nullptr)
-	{
-		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(TEXT("Abrir {0}")), Chest->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

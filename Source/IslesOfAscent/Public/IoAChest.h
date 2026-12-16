@@ -20,10 +20,14 @@ class ISLESOFASCENT_API AIoAChest : public AIoABuildPiece
 public:
 	const TArray<FIoAItemStack>& GetItems() const { return Items; }
 
-	int32 GetCapacity() const;
+	virtual int32 GetCapacity() const;
 
 	/** Chest name for its screen (the item it was built from). */
-	FText GetDisplayName() const;
+	virtual FText GetDisplayName() const;
+
+	/** Where it is opened from, and how close a player must be (0 = the usual interact range). */
+	virtual FVector GetOpenLocation() const { return GetActorLocation(); }
+	virtual float GetOpenReach() const { return 0.f; }
 
 	/** Server only. Adds as many as fit; returns how many were added. */
 	int32 AddItem(UIoAItemData* Item, int32 Count);

@@ -1,0 +1,190 @@
+#include "IoAHelmAnimInstance.h"
+
+#include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimationPoseData.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Character.h"
+#include "TwoBoneIK.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	// Mannequin component space: +X is the character's left, +Y forward, Z up.
+	constexpr float FootSpread = 14.f;   // each foot, outwards (cm)
+	constexpr float Crouch = 4.f;        // knees slightly bent (cm)
+	constexpr float Lean = 4.f;          // forward, on each of three spine bones (deg)
+	constexpr float HandleInset = 6.f;   // grip centre below the top of the board (cm)
+
+	FCompactPoseBoneIndex Bone(const FBoneContainer& Bones, const TCHAR* Name)
+	{
+		const int32 Index = Bones.GetPoseBoneIndexForBoneName(Name);
+		return Index == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+	}
+
+	/** Two-bone IK on an arm or leg. The end keeps its rotation (flat feet) or turns with the lower bone (wrist). */
+	void Reach(FCSPose<FCompactPose>& Pose, FCompactPoseBoneIndex Upper, FCompactPoseBoneIndex Lower,
+		FCompactPoseBoneIndex End, const FVector& Target, const FVector& PoleOffset, bool bEndFollows)
+	{
+		if (Upper == INDEX_NONE || Lower == INDEX_NONE || End == INDEX_NONE)
+		{
+			return;
+		}
+		FTransform A = Pose.GetComponentSpaceTransform(Upper);
+		FTransform B = Pose.GetComponentSpaceTransform(Lower);
+		FTransform C = Pose.GetComponentSpaceTransform(End);
+		const FQuat OldLower = B.GetRotation();
+		AnimationCore::SolveTwoBoneIK(A, B, C, B.GetLocation() + PoleOffset, Target, false, 1.f, 1.f);
+		if (bEndFollows)
+		{
+			C.SetRotation(B.GetRotation() * OldLower.Inverse() * C.GetRotation());
+		}
+		Pose.SetComponentSpaceTransform(Upper, A);
+		Pose.SetComponentSpaceTransform(Lower, B);
+		Pose.SetComponentSpaceTransform(End, C);
+	}
+}
+
+struct FIoAHelmAnimProxy : public FAnimInstanceProxy
+{
+	FIoAHelmAnimProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
+
+	const UAnimSequence* Idle = nullptr;
+	float Time = 0.f;
+	/** Where the handle is, and where the visible fist closes, in the mannequin's hand_r space. */
+	FVector Handle = FVector::ZeroVector;
+	FVector Grip = FVector(-8.f, 0.f, 0.f);
+	bool bHasHandle = false;
+	/** Added to the aim until the visible fist is on the handle: the retarget does not copy positions exactly. */
+	FVector Correction = FVector::ZeroVector;
+
+	virtual void PreUpdate(UAnimInstance* Instance, float DeltaSeconds) override
+	{
+		FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
+		const UIoAHelmAnimInstance* Helm = CastChecked<UIoAHelmAnimInstance>(Instance);
+		Idle = Helm->Idle;
+		if (Idle && Idle->GetPlayLength() > 0.f)
+		{
+			Time = FMath::Fmod(Time + DeltaSeconds, Idle->GetPlayLength());
+		}
+
+		const USkeletalMeshComponent* Leader = Instance->GetSkelMeshComponent();
+		const UStaticMeshComponent* Board = Helm->Board.Get();
+		bHasHandle = Leader && Board && Board->GetStaticMesh();
+		if (!bHasHandle)
+		{
+			return;
+		}
+		const float Top = Board->GetStaticMesh()->GetBoundingBox().Max.Z - HandleInset;
+		const FVector World = Board->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, Top));
+		Handle = Leader->GetComponentTransform().InverseTransformPosition(World);
+
+		// The visible body is another skeleton: measure where its curled fingers really are.
+		TInlineComponentArray<USkeletalMeshComponent*> Meshes(Leader->GetOwner());
+		for (const USkeletalMeshComponent* Body : Meshes)
+		{
+			if (Body->GetFName() == TEXT("StylizedMesh") && Body->DoesSocketExist(TEXT("middle_02_r")))
+			{
+				const FVector Fist = (Body->GetSocketLocation(TEXT("middle_01_r")) + Body->GetSocketLocation(TEXT("middle_02_r"))
+					+ Body->GetSocketLocation(TEXT("middle_03_r"))) / 3.f;
+				const FVector Measured = Leader->GetSocketTransform(TEXT("hand_r")).InverseTransformPositionNoScale(Fist);
+				if (Measured.Size() < 25.f)
+				{
+					Grip = Measured;
+					const FVector Miss = Handle - Leader->GetComponentTransform().InverseTransformPosition(Fist);
+					Correction = (Correction + Miss * FMath::Min(1.f, DeltaSeconds * 8.f)).GetClampedToMaxSize(20.f);
+				}
+			}
+		}
+	}
+
+	virtual bool Evaluate(FPoseContext& Output) override
+	{
+		if (!Idle)
+		{
+			Output.ResetToRefPose();
+			return true;
+		}
+		FAnimationPoseData Data(Output);
+		Idle->GetAnimationPose(Data, FAnimExtractContext(static_cast<double>(Time), false));
+
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		const FCompactPoseBoneIndex Pelvis = Bone(Bones, TEXT("pelvis"));
+		const FCompactPoseBoneIndex FootL = Bone(Bones, TEXT("foot_l")), FootR = Bone(Bones, TEXT("foot_r"));
+		const FCompactPoseBoneIndex UpperR = Bone(Bones, TEXT("upperarm_r")), LowerR = Bone(Bones, TEXT("lowerarm_r"));
+		const FCompactPoseBoneIndex HandR = Bone(Bones, TEXT("hand_r"));
+		if (Pelvis == INDEX_NONE || FootL == INDEX_NONE || FootR == INDEX_NONE || HandR == INDEX_NONE
+			|| UpperR == INDEX_NONE || LowerR == INDEX_NONE)
+		{
+			return true;
+		}
+
+		FVector LeftFoot, RightFoot;
+		float Drop = Crouch;
+		{
+			FCSPose<FCompactPose> Before;
+			Before.InitPose(Output.Pose);
+			LeftFoot = Before.GetComponentSpaceTransform(FootL).GetLocation() + FVector(FootSpread, 0.f, 0.f);
+			RightFoot = Before.GetComponentSpaceTransform(FootR).GetLocation() - FVector(FootSpread, 0.f, 0.f);
+			// A low handle out of the arm's reach: bend the knees more.
+			if (bHasHandle)
+			{
+				const FVector Shoulder = Before.GetComponentSpaceTransform(UpperR).GetLocation();
+				const FVector Elbow = Before.GetComponentSpaceTransform(LowerR).GetLocation();
+				const FVector Wrist = Before.GetComponentSpaceTransform(HandR).GetLocation();
+				const float Arm = FVector::Dist(Shoulder, Elbow) + FVector::Dist(Elbow, Wrist) + Grip.Size();
+				Drop += FMath::Clamp(FVector::Dist(Shoulder, Handle) - Arm, 0.f, 18.f);
+			}
+		}
+
+		// Hips down and back leaning, then feet and hand are solved on the result.
+		{
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Output.Pose);
+			FTransform Hips = Pose.GetComponentSpaceTransform(Pelvis);
+			Hips.AddToTranslation(FVector(0.f, 0.f, -Drop));
+			Pose.SetComponentSpaceTransform(Pelvis, Hips);
+			const FQuat Forward(FVector(-1.f, 0.f, 0.f), FMath::DegreesToRadians(Lean));
+			for (const TCHAR* Name : { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03") })
+			{
+				const FCompactPoseBoneIndex Spine = Bone(Bones, Name);
+				if (Spine != INDEX_NONE)
+				{
+					FTransform T = Pose.GetComponentSpaceTransform(Spine);
+					T.SetRotation(Forward * T.GetRotation());
+					Pose.SetComponentSpaceTransform(Spine, T);
+				}
+			}
+			FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(Pose), Output.Pose);
+		}
+
+		FCSPose<FCompactPose> Pose;
+		Pose.InitPose(Output.Pose);
+		Reach(Pose, Bone(Bones, TEXT("thigh_l")), Bone(Bones, TEXT("calf_l")), FootL, LeftFoot, FVector(10.f, 60.f, 0.f), false);
+		Reach(Pose, Bone(Bones, TEXT("thigh_r")), Bone(Bones, TEXT("calf_r")), FootR, RightFoot, FVector(-10.f, 60.f, 0.f), false);
+		if (bHasHandle)
+		{
+			// Elbow out to the right and back. Twice: the wrist turns with the forearm, moving the fist.
+			const FVector Pole(-30.f, -30.f, -5.f);
+			FVector Wrist = Handle + Correction - Pose.GetComponentSpaceTransform(HandR).GetRotation().RotateVector(Grip);
+			Reach(Pose, UpperR, LowerR, HandR, Wrist, Pole, true);
+			Wrist = Handle + Correction - Pose.GetComponentSpaceTransform(HandR).GetRotation().RotateVector(Grip);
+			Reach(Pose, UpperR, LowerR, HandR, Wrist, Pole, true);
+		}
+		FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(Pose), Output.Pose);
+		return true;
+	}
+};
+
+UIoAHelmAnimInstance::UIoAHelmAnimInstance()
+{
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"));
+	Idle = IdleAnim.Object;
+}
+
+FAnimInstanceProxy* UIoAHelmAnimInstance::CreateAnimInstanceProxy()
+{
+	return new FIoAHelmAnimProxy(this);
+}

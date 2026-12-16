@@ -1,5 +1,8 @@
 #include "IoAInventoryComponent.h"
 
+#include "Animation/AnimMontage.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -14,6 +17,7 @@
 #include "GameFramework/PlayerController.h"
 #include "IoABodySelectWidget.h"
 #include "IoABuildComponent.h"
+#include "IoACombatFeedbackWidget.h"
 #include "IoACraftingWidget.h"
 #include "IoAHudWidget.h"
 #include "IoAHarvestManager.h"
@@ -497,6 +501,10 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 		Hud->Init(this);
 		Hud->AddToViewport(10);
 	}
+	// Health bars and damage numbers over the world, under the HUD.
+	CombatFeedback = CreateWidget<UIoACombatFeedbackWidget>(PC, UIoACombatFeedbackWidget::StaticClass());
+	CombatFeedback->SetVisibility(ESlateVisibility::HitTestInvisible);
+	CombatFeedback->AddToViewport(5);
 	if (InventoryScreenClass)
 	{
 		InventoryScreen = CreateWidget<UIoAInventoryWidget>(PC, InventoryScreenClass);
@@ -544,7 +552,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 		EscapeInput = nullptr;
 	}
 	GetWorld()->GetTimerManager().ClearTimer(LocalSaveTimer);
-	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu, ChestScreen})
+	for (UUserWidget* Screen : TArray<UUserWidget*>{Hud, CombatFeedback, InventoryScreen, CraftingScreen, TechTreeScreen, BodySelectScreen, MainMenu, ChestScreen})
 	{
 		if (Screen)
 		{
@@ -552,6 +560,7 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 		}
 	}
 	Hud = nullptr;
+	CombatFeedback = nullptr;
 	InventoryScreen = nullptr;
 	CraftingScreen = nullptr;
 	TechTreeScreen = nullptr;
@@ -562,6 +571,12 @@ void UIoAInventoryComponent::TeardownLocalPlayer()
 
 void UIoAInventoryComponent::OnInteractPressed()
 {
+	// At the paddle, E only steps off.
+	if (PilotedBoat())
+	{
+		Server_LeaveBoat();
+		return;
+	}
 	// A door in view takes E before anything to gather.
 	UIoABuildComponent* Build = GetOwner()->FindComponentByClass<UIoABuildComponent>();
 	if (!IsAnyScreenOpen() && Build && Build->ToggleDoorInView())
@@ -585,6 +600,19 @@ void UIoAInventoryComponent::OnInteractPressed()
 			Server_UseBed(Bed);
 			return;
 		}
+		if (AIoABoat* Boat = BoatInReach())
+		{
+			// Hammer in hand: improve the boat instead of boarding it.
+			if (BoatUpgradeFor(Boat))
+			{
+				Server_UpgradeBoat(Boat);
+			}
+			else
+			{
+				Server_Board(Boat);
+			}
+			return;
+		}
 		if (AIoAAnimal* Carcass = AnimalInReach(true, InteractRange + 80.f))
 		{
 			Server_Skin(Carcass);
@@ -596,6 +624,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 
 void UIoAInventoryComponent::OnUseToolPressed()
 {
+	// Both hands on the paddle.
+	if (PilotedBoat())
+	{
+		return;
+	}
 	// In build mode the click places (or takes down) a piece instead of swinging at resources.
 	UIoABuildComponent* Build = GetOwner()->FindComponentByClass<UIoABuildComponent>();
 	if (Build && Build->HandlePrimary())
@@ -673,15 +706,15 @@ void UIoAInventoryComponent::Multicast_PlayHarvest_Implementation(UAnimMontage* 
 	const float Length = Character->PlayAnimMontage(Montage);
 	// Some tools change grip for the swing (both hands on a spear) and go back to the carry grip after it.
 	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
-	if (Tool && Tool->bUseHoldWhenUsing && HeldComponent && Montage == Tool->UseMontage)
+	if (Tool && (Tool->bUseHoldWhenUsing || Tool->bCarryOnBodyHand) && HeldComponent && Tool->IsUseMontage(Montage))
 	{
-		HeldComponent->SetRelativeTransform(Tool->UseHoldOffset);
+		ApplyGrip(Tool, true);
 		TWeakObjectPtr<const UIoAItemData> WeakTool = Tool;
 		GetWorld()->GetTimerManager().SetTimer(GripTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakTool]
 		{
 			if (HeldComponent && WeakTool.IsValid() && GetEquipped(EIoAEquipSlot::Hand) == WeakTool.Get())
 			{
-				HeldComponent->SetRelativeTransform(WeakTool->HoldOffset);
+				ApplyGrip(WeakTool.Get(), false);
 			}
 		}), FMath::Max(Length, 0.05f), false);
 	}
@@ -989,29 +1022,72 @@ void UIoAInventoryComponent::Server_UseTool_Implementation()
 {
 	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (!Tool || Now - LastActionTime < ToolUseCooldown)
+	if (!Tool)
 	{
 		return;
 	}
+	const bool bCombo = !Tool->AttackCombo.IsEmpty();
+	const float ReadyTime = bCombo ? SwingReadyTime : FMath::Max(SwingReadyTime, LastActionTime + ToolUseCooldown);
+	if (Now < ReadyTime)
+	{
+		// A combo press that comes a little early is kept and played as soon as the swing may start, so combos keep their rhythm.
+		FTimerManager& Timers = GetWorld()->GetTimerManager();
+		if (bCombo && ReadyTime - Now <= SwingBufferTime && !Timers.IsTimerActive(BufferedSwingTimer))
+		{
+			Timers.SetTimer(BufferedSwingTimer, FTimerDelegate::CreateWeakLambda(this, [this] { Server_UseTool_Implementation(); }), ReadyTime - Now + 0.01f, false);
+		}
+		return;
+	}
+	// A carcass at the feet: the click is not for the bush behind it.
+	AIoAAnimal* Prey = Tool->AttackDamage > 0.f ? AnimalInReach(false, Tool->AttackReach) : nullptr;
+	if (!Prey)
+	{
+		if (const AIoAAnimal* Carcass = AnimalInReach(true, InteractRange + 80.f))
+		{
+			Client_Notice(FText::Format(FText::FromString(TEXT("Aperte E para esfolar o {0}")), Carcass->GetDisplayName()));
+			return;
+		}
+	}
 	LastActionTime = Now;
 
+	// Which swing: the next of the combo while it is still going, otherwise its first one.
+	UAnimMontage* Montage = Tool->UseMontage ? Tool->UseMontage.Get() : HarvestMontage.Get();
+	float ImpactDelay = ToolImpactDelay;
+	float Damage = Tool->AttackDamage;
+	bool bHeavy = false;
+	if (bCombo)
+	{
+		const bool bContinue = ComboTool.Get() == Tool && Now <= ComboContinueUntil;
+		ComboStep = bContinue ? (ComboStep + 1) % Tool->AttackCombo.Num() : 0;
+		ComboTool = Tool;
+		const FIoAAttackStep& Step = Tool->AttackCombo[ComboStep];
+		if (Step.Montage)
+		{
+			Montage = Step.Montage;
+		}
+		ImpactDelay = Step.ImpactTime;
+		Damage *= Step.DamageScale;
+		bHeavy = Step.DamageScale >= 1.5f;
+		ComboContinueUntil = Now + (Montage ? Montage->GetPlayLength() : ImpactDelay) + Tool->ComboGrace;
+		SwingReadyTime = Now + ImpactDelay + ComboRecoverTime;
+	}
+
 	// An animal in reach takes the swing (weapons only); the hit lands with the swing.
-	if (AIoAAnimal* Prey = Tool->AttackDamage > 0.f ? AnimalInReach(false, Tool->AttackReach) : nullptr)
+	if (Prey && Damage > 0.f)
 	{
 		FaceLocation(Prey->GetActorLocation());
+		LungeTowards(Prey, ImpactDelay);
 		TWeakObjectPtr<AIoAAnimal> WeakPrey = Prey;
-		const float Damage = Tool->AttackDamage;
 		const float Reach = Tool->AttackReach;
-		FTimerHandle Timer;
-		GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, WeakPrey, Damage, Reach]
+		GetWorld()->GetTimerManager().SetTimer(StrikeTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakPrey, Damage, Reach, bHeavy]
 		{
 			AIoAAnimal* Hit = WeakPrey.Get();
 			if (Hit && FVector::Dist2D(Hit->GetActorLocation(), GetOwner()->GetActorLocation()) <= Reach + 120.f)
 			{
-				Hit->TakeHit(Damage, GetOwner());
+				Hit->TakeHit(Damage, GetOwner(), bHeavy);
 			}
-		}), ToolImpactDelay, false);
-		Multicast_PlayHarvest(Tool->UseMontage ? Tool->UseMontage.Get() : HarvestMontage.Get());
+		}), FMath::Max(ImpactDelay, 0.01f), false);
+		Multicast_PlayHarvest(Montage);
 		return;
 	}
 
@@ -1022,14 +1098,123 @@ void UIoAInventoryComponent::Server_UseTool_Implementation()
 		FaceLocation(Target.Location);
 		if (HasToolFor(Target))
 		{
-			HarvestOnImpact(Target, ToolImpactDelay);
+			HarvestOnImpact(Target, ImpactDelay);
 		}
 		else
 		{
 			Client_Notice(FText::Format(FText::FromString(TEXT("Precisa de {0} na mão")), Target.RequiredTool()->DisplayName));
 		}
 	}
-	Multicast_PlayHarvest(Tool->UseMontage ? Tool->UseMontage.Get() : HarvestMontage.Get());
+	Multicast_PlayHarvest(Montage);
+}
+
+void UIoAInventoryComponent::LungeTowards(const AActor* Target, float ImpactDelay)
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!Character || !Target || LungeMaxDistance <= 0.f)
+	{
+		return;
+	}
+	// Close the gap to the target's body, up to LungeMaxDistance, arriving just before the weapon connects.
+	const FVector ToTarget = Target->GetActorLocation() - Character->GetActorLocation();
+	const float Gap = ToTarget.Size2D() - Target->GetSimpleCollisionRadius() - Character->GetSimpleCollisionRadius();
+	const float Distance = FMath::Min(Gap - LungeStopGap, LungeMaxDistance);
+	if (Distance < 10.f)
+	{
+		return;
+	}
+	const float Duration = FMath::Clamp(ImpactDelay * 0.7f, 0.08f, 0.3f);
+	const FVector Velocity = ToTarget.GetSafeNormal2D() * (Distance / Duration);
+	ApplyLunge(Velocity, Duration);
+	// The owning client moves its own pawn, so it runs the same push (the listen server's own pawn already has it).
+	if (!Character->IsLocallyControlled())
+	{
+		Client_Lunge(Velocity, Duration);
+	}
+}
+
+void UIoAInventoryComponent::Client_Lunge_Implementation(FVector Velocity, float Duration)
+{
+	ApplyLunge(Velocity, Duration);
+}
+
+void UIoAInventoryComponent::ApplyLunge(const FVector& Velocity, float Duration)
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!Movement || !Movement->IsMovingOnGround())
+	{
+		return;
+	}
+	const TSharedPtr<FRootMotionSource_ConstantForce> Push = MakeShared<FRootMotionSource_ConstantForce>();
+	Push->InstanceName = TEXT("IoALunge");
+	Push->AccumulateMode = ERootMotionAccumulateMode::Override;
+	// Gravity still pulls, so the step follows slopes instead of floating.
+	Push->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
+	Push->Priority = 5;
+	Push->Force = Velocity;
+	Push->Duration = Duration;
+	Push->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+	Push->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+	Movement->RemoveRootMotionSource(Push->InstanceName);
+	Movement->ApplyRootMotionSource(Push);
+}
+
+void UIoAInventoryComponent::CancelAttack(float StunSeconds)
+{
+	FTimerManager& Timers = GetWorld()->GetTimerManager();
+	Timers.ClearTimer(StrikeTimer);
+	Timers.ClearTimer(BufferedSwingTimer);
+	ComboContinueUntil = -1000.f;
+	SwingReadyTime = FMath::Max(SwingReadyTime, GetWorld()->GetTimeSeconds() + StunSeconds);
+}
+
+void UIoAInventoryComponent::RestoreCarryGrip()
+{
+	GetWorld()->GetTimerManager().ClearTimer(GripTimer);
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	if (HeldComponent && Tool)
+	{
+		ApplyGrip(Tool, false);
+	}
+}
+
+void UIoAInventoryComponent::ApplyGrip(const UIoAItemData* Tool, bool bUsing)
+{
+	if (!HeldComponent)
+	{
+		return;
+	}
+	USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName);
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Mannequin = Character ? Character->GetMesh() : nullptr;
+
+	USceneComponent* Hand = Body;
+	FTransform Offset = Tool ? Tool->HoldOffset : FTransform::Identity;
+	if (Tool && Tool->bCarryOnBodyHand && Body)
+	{
+		// Always in the fingers the player sees; the swing may use its own grip (UseHoldOffset, also on the body's hand).
+		Offset = bUsing && Tool->bUseHoldWhenUsing ? Tool->UseHoldOffset : Tool->CarryHoldOffset;
+	}
+	else if (Tool && Tool->bAnimatedHands && Mannequin)
+	{
+		// Weapons animated for the mannequin (spear pack) swing on the hidden mannequin's hand, where their
+		// animations put it; the stylized body's hand turns differently from pose to pose.
+		Hand = Mannequin;
+		if (bUsing && Tool->bUseHoldWhenUsing)
+		{
+			Offset = Tool->UseHoldOffset;
+		}
+	}
+	else if (bUsing && Tool && Tool->bUseHoldWhenUsing)
+	{
+		Offset = Tool->UseHoldOffset;
+	}
+	if (Hand && HeldComponent->GetAttachParent() != Hand)
+	{
+		HeldComponent->AttachToComponent(Hand, FAttachmentTransformRules::KeepRelativeTransform, HandBoneName);
+	}
+	HeldComponent->SetRelativeTransform(Offset);
 }
 
 void UIoAInventoryComponent::Server_Craft_Implementation(UIoARecipeData* Recipe)
@@ -1149,16 +1334,9 @@ void UIoAInventoryComponent::ApplyClothing()
 	}
 	if (HeldComponent)
 	{
-		// Weapons animated for the mannequin (spear pack) ride on the hidden mannequin's hand, where their animations
-		// put it; the stylized body's hand turns differently from pose to pose.
-		const ACharacter* Character = Cast<ACharacter>(GetOwner());
-		USceneComponent* Hand = Tool && Tool->bAnimatedHands && Character && Character->GetMesh() ? Character->GetMesh() : Body;
-		if (HeldComponent->GetAttachParent() != Hand)
-		{
-			HeldComponent->AttachToComponent(Hand, FAttachmentTransformRules::KeepRelativeTransform, HandBoneName);
-		}
+		GetWorld()->GetTimerManager().ClearTimer(GripTimer);
+		ApplyGrip(Tool, false);
 		HeldComponent->SetStaticMesh(Tool ? Tool->HeldMesh.Get() : nullptr);
-		HeldComponent->SetRelativeTransform(Tool ? Tool->HoldOffset : FTransform::Identity);
 		HeldComponent->SetVisibility(Tool != nullptr);
 	}
 	// A weapon held in both hands needs the animation's hands (fingers on the shaft, turned wrists), not the fists.
@@ -1188,7 +1366,8 @@ void UIoAInventoryComponent::ApplyClothing()
 		USkeletalMeshComponent* Leader = Character->GetMesh();
 		if (!DefaultLocomotionAnim)
 		{
-			DefaultLocomotionAnim = Leader->GetAnimClass();
+			// From the class defaults: right now the mesh may be in a passing pose (at a boat's steering board).
+			DefaultLocomotionAnim = Character->GetClass()->GetDefaultObject<ACharacter>()->GetMesh()->GetAnimClass();
 		}
 		const TSubclassOf<UAnimInstance> WantedLocomotion = Tool && Tool->HeldLocomotionAnim ? Tool->HeldLocomotionAnim : DefaultLocomotionAnim;
 		if (WantedLocomotion && Leader->GetAnimClass() != WantedLocomotion)
@@ -1583,9 +1762,16 @@ AIoAChest* UIoAInventoryComponent::ChestInReach() const
 	float BestDistance = InteractRange + 50.f;
 	for (TActorIterator<AIoAChest> It(GetWorld()); It; ++It)
 	{
-		const FVector ToChest = It->GetActorLocation() - Here;
+		// Boats are chests too, but only some have a hold, opened from its own spot on deck.
+		if (It->GetCapacity() <= 0)
+		{
+			continue;
+		}
+		const FVector ToChest = It->GetOpenLocation() - Here;
 		const float Distance = ToChest.Size2D();
-		if (It->IsPlayerBuilt() && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToChest.GetSafeNormal2D()) > 0.35f))
+		const float Reach = It->GetOpenReach();
+		if (It->IsPlayerBuilt() && Distance < BestDistance && (Reach <= 0.f || Distance < Reach)
+			&& (Distance < 120.f || FVector::DotProduct(Facing, ToChest.GetSafeNormal2D()) > 0.35f))
 		{
 			Best = *It;
 			BestDistance = Distance;
@@ -1622,7 +1808,7 @@ void UIoAInventoryComponent::RequestChestMove(AIoAChest* Chest, UIoAItemData* It
 
 void UIoAInventoryComponent::Server_ChestMove_Implementation(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest)
 {
-	if (!Chest || !Item || Count <= 0 || FVector::Dist2D(Chest->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
+	if (!Chest || !Item || Count <= 0 || FVector::Dist2D(Chest->GetOpenLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
 	{
 		return;
 	}
@@ -1731,4 +1917,120 @@ void UIoAInventoryComponent::Server_UseBed_Implementation(AIoABed* Bed)
 		Saves->SaveNow();
 	}
 	Client_Notice(FText::Format(FText::FromString(TEXT("{0}: você vai renascer aqui. Jogo salvo.")), Bed->GetDisplayName()));
+}
+
+AIoABoat* UIoAInventoryComponent::BoatInReach() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn || PilotedBoat())
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoABoat* Best = nullptr;
+	float BestDistance = InteractRange;
+	for (TActorIterator<AIoABoat> It(GetWorld()); It; ++It)
+	{
+		// Measured to the hull's edge, so a long boat can be boarded from its side or from the deck.
+		const FVector ToBoat = It->GetActorLocation() - Here;
+		const float Distance = FMath::Max(0.f, ToBoat.Size2D() - It->HalfSize.Y);
+		if (It->IsPlayerBuilt() && !It->GetPilot() && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToBoat.GetSafeNormal2D()) > 0.35f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+AIoABoat* UIoAInventoryComponent::PilotedBoat() const
+{
+	AIoABoat* Boat = Cast<AIoABoat>(GetOwner() ? GetOwner()->GetAttachParentActor() : nullptr);
+	return Boat && Boat->GetPilot() == GetOwner() ? Boat : nullptr;
+}
+
+void UIoAInventoryComponent::Server_Board_Implementation(AIoABoat* Boat)
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	if (!Boat || !Character || (Vitals && Vitals->IsDead()) || PilotedBoat()
+		|| FVector::Dist2D(Boat->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + Boat->HalfSize.X + 200.f)
+	{
+		return;
+	}
+	if (!Boat->Board(Character))
+	{
+		Client_Notice(FText::FromString(TEXT("Alguém já está remando")));
+	}
+}
+
+UIoARecipeData* UIoAInventoryComponent::BoatUpgradeFor(const AIoABoat* Boat) const
+{
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	return Boat && Tool && Tool->bIsBuildTool ? Boat->GetUpgradeRecipe() : nullptr;
+}
+
+bool UIoAInventoryComponent::HasIngredients(const UIoARecipeData* Recipe) const
+{
+	if (!Recipe)
+	{
+		return false;
+	}
+	for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
+	{
+		if (CountItem(Ingredient.Item) < Ingredient.Count)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UIoAInventoryComponent::Server_UpgradeBoat_Implementation(AIoABoat* Boat)
+{
+	UIoARecipeData* Upgrade = BoatUpgradeFor(Boat);
+	const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	if (!Upgrade || (Vitals && Vitals->IsDead()) || PilotedBoat()
+		|| FVector::Dist2D(Boat->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + Boat->HalfSize.X + 200.f)
+	{
+		return;
+	}
+	if (!IsRecipeUnlocked(Upgrade))
+	{
+		Client_Notice(FText::FromString(TEXT("Desbloqueie a melhoria na árvore de tecnologia")));
+		return;
+	}
+	if (!HasIngredients(Upgrade))
+	{
+		Client_Notice(FText::FromString(TEXT("Faltam materiais para melhorar")));
+		return;
+	}
+	if (Boat->GetPilot())
+	{
+		Client_Notice(FText::FromString(TEXT("Alguém está remando")));
+		return;
+	}
+	for (const FIoAItemStack& Ingredient : Upgrade->Ingredients)
+	{
+		RemoveItem(Ingredient.Item, Ingredient.Count);
+	}
+	Boat->ApplyUpgrade(Upgrade);
+	PlayToolSwing();
+}
+
+void UIoAInventoryComponent::Server_LeaveBoat_Implementation()
+{
+	if (AIoABoat* Boat = PilotedBoat())
+	{
+		Boat->Leave();
+	}
+}
+
+void UIoAInventoryComponent::Server_BoatState_Implementation(AIoABoat* Boat, FIoABoatState State)
+{
+	if (Boat && Boat->GetPilot() == GetOwner())
+	{
+		Boat->ReceiveState(State);
+	}
 }

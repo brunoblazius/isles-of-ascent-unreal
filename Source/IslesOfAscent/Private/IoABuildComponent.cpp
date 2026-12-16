@@ -10,6 +10,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "IoABuildMenuWidget.h"
+#include "IoABoat.h"
 #include "IoABuildPiece.h"
 #include "IoAChest.h"
 #include "IoACraftingStation.h"
@@ -18,6 +19,7 @@
 #include "IoAPlaceableData.h"
 #include "IoARecipeData.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "WaterBodyActor.h"
 
 namespace
 {
@@ -184,7 +186,7 @@ void UIoABuildComponent::OnRotate(const FInputActionValue& Value)
 {
 	if (SelectedRecipe)
 	{
-		const float Step = PlaceableOf(SelectedRecipe)->Snap == EIoASnap::Free ? 15.f : 90.f;
+		const float Step = PlaceableOf(SelectedRecipe)->Snap == EIoASnap::Free || PlaceableOf(SelectedRecipe)->Snap == EIoASnap::Water ? 15.f : 90.f;
 		Yaw = FMath::Fmod(Yaw + Step * FMath::Sign(Value.Get<float>()) + 360.f, 360.f);
 	}
 }
@@ -288,7 +290,7 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 {
 	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
 	FHitResult Hit;
-	if (!Placeable || !TraceView(Hit))
+	if (!Placeable || (!TraceView(Hit) && Placeable->Snap != EIoASnap::Water))
 	{
 		Reason = FText::FromString(TEXT("Mire no chão"));
 		return false;
@@ -309,7 +311,46 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		return false;
 	};
 
-	if (bAttached)
+	if (Snap == EIoASnap::Water)
+	{
+		// Where the view crosses the sea surface, if no land is in the way and the water there is deep enough.
+		const APawn* Pawn = Cast<APawn>(GetOwner());
+		const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+		float Sea = 0.f;
+		if (!PC || !PC->PlayerCameraManager || !AIoABoat::WaterSurfaceAt(GetWorld(), Hit.ImpactPoint, false, Sea))
+		{
+			return Refuse(TEXT("Mire na água"));
+		}
+		const FVector Start = PC->PlayerCameraManager->GetCameraLocation();
+		const FVector Dir = PC->PlayerCameraManager->GetCameraRotation().Vector();
+		const float Along = Dir.Z < -0.01f ? (Sea - Start.Z) / Dir.Z : -1.f;
+		if (Along <= 0.f || (Hit.bBlockingHit && Hit.ImpactPoint.Z > Sea + 5.f && Hit.Distance < Along))
+		{
+			return Refuse(TEXT("Mire na água"));
+		}
+		Location = Start + Dir * Along;
+		FHitResult Bed;
+		FCollisionQueryParams BedParams(SCENE_QUERY_STAT(IoABuildSeaBed), false, GetOwner());
+		for (int32 Attempt = 0; Attempt < 6; ++Attempt)
+		{
+			if (!GetWorld()->LineTraceSingleByChannel(Bed, Location + FVector(0.f, 0.f, 100.f), Location - FVector(0.f, 0.f, 3000.f), ECC_Visibility, BedParams))
+			{
+				break;
+			}
+			if (Bed.GetActor() && (Bed.GetActor()->IsA<AWaterBody>() || Bed.GetActor()->IsA<APawn>()))
+			{
+				BedParams.AddIgnoredActor(Bed.GetActor());
+				Bed = FHitResult();
+				continue;
+			}
+			break;
+		}
+		if (Bed.bBlockingHit && Sea - Bed.ImpactPoint.Z < Placeable->Height)
+		{
+			return Refuse(TEXT("Água rasa demais"));
+		}
+	}
+	else if (bAttached)
 	{
 		// Fixed to the piece under the cursor, in that piece's own frame (a sloped tile's low edge faces local +Y).
 		if (Snap == EIoASnap::Overlay)
@@ -442,9 +483,9 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		return Top;
 	};
 
-	if (bAttached)
+	if (bAttached || Snap == EIoASnap::Water)
 	{
-		// Already placed on its tile above.
+		// Already placed above (on its tile, or on the sea).
 	}
 	else if (Snap == EIoASnap::Roof || Snap == EIoASnap::Gable)
 	{
@@ -656,7 +697,7 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 bool UIoABuildComponent::IsOccupied(const UIoARecipeData* Recipe, const FTransform& Transform) const
 {
 	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
-	const float Radius = Placeable->Snap == EIoASnap::Free ? 80.f : 20.f;
+	const float Radius = Placeable->Snap == EIoASnap::Water ? 300.f : Placeable->Snap == EIoASnap::Free ? 80.f : 20.f;
 	for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 	{
 		const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "IoABoat.h"
 #include "IoAHarvestManager.h"
 #include "IoAItemData.h"
 #include "IoASaveGame.h"
@@ -201,6 +202,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Inventory")
 	float ToolImpactDelay = 0.45f;
 
+	/** Combo weapons: seconds after a swing connects before the next one may start (it cuts the follow-through short). */
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float ComboRecoverTime = 0.2f;
+
+	/** Combo weapons: a press this many seconds before the next swing is allowed is kept and played then. */
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float SwingBufferTime = 0.3f;
+
+	/** A swing at an animal steps towards it by up to this much (cm), so thrusts do not land in the air. */
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float LungeMaxDistance = 120.f;
+
+	/** The step stops this far (cm) from the animal's body. */
+	UPROPERTY(EditAnywhere, Category = "Inventory")
+	float LungeStopGap = 45.f;
+
 	UPROPERTY(EditAnywhere, Category = "Inventory")
 	float GatherImpactDelay = 0.3f;
 
@@ -232,6 +249,12 @@ public:
 	/** Server: plays the swing of the tool in hand for everyone. */
 	void PlayToolSwing();
 
+	/** Server: a blow lands on this player: the swing about to connect is lost, the combo restarts, and no new swing for StunSeconds. */
+	void CancelAttack(float StunSeconds);
+
+	/** Every machine: a flinch cut the swing short, so the tool goes back to its carry grip now. */
+	void RestoreCarryGrip();
+
 	/** Server: copies this player's bag, clothes, hotbar and progress into a save record. */
 	void WriteSave(FIoAPlayerSave& Out) const;
 
@@ -257,6 +280,25 @@ public:
 
 	/** The chest the player is next to and facing, if any (E opens it). */
 	class AIoAChest* ChestInReach() const;
+
+	/** Does what pressing E does (tests and scripted input). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void PressInteract() { OnInteractPressed(); }
+
+	/** A free raft or boat the player is next to and facing (E takes the paddle). */
+	class AIoABoat* BoatInReach() const;
+
+	/** With the hammer in hand, the recipe that improves Boat on the water (E), or null. */
+	class UIoARecipeData* BoatUpgradeFor(const class AIoABoat* Boat) const;
+
+	/** True if the bag has every ingredient of Recipe. */
+	bool HasIngredients(const class UIoARecipeData* Recipe) const;
+
+	/** The boat this player is paddling, if any. */
+	class AIoABoat* PilotedBoat() const;
+
+	/** The pilot's machine: where its boat is now (unreliable, a few times a second). */
+	void SendBoatState(class AIoABoat* Boat, const FIoABoatState& State) { Server_BoatState(Boat, State); }
 
 	/** The animal next to the player and in front, alive or a carcass (a swing hits a live one, E skins a dead one). */
 	class AIoAAnimal* AnimalInReach(bool bDead, float Reach) const;
@@ -328,6 +370,13 @@ private:
 
 	UFUNCTION(Client, Reliable)
 	void Client_Notice(const FText& Message);
+
+	/** Server: steps the pawn towards Target before the swing connects (and has the owning client do the same). */
+	void LungeTowards(const AActor* Target, float ImpactDelay);
+	void ApplyLunge(const FVector& Velocity, float Duration);
+
+	UFUNCTION(Client, Reliable)
+	void Client_Lunge(FVector Velocity, float Duration);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Interact();
@@ -408,6 +457,18 @@ private:
 	void Server_UseBed(class AIoABed* Bed);
 
 	UFUNCTION(Server, Reliable)
+	void Server_Board(class AIoABoat* Boat);
+
+	UFUNCTION(Server, Reliable)
+	void Server_UpgradeBoat(class AIoABoat* Boat);
+
+	UFUNCTION(Server, Reliable)
+	void Server_LeaveBoat();
+
+	UFUNCTION(Server, Unreliable)
+	void Server_BoatState(class AIoABoat* Boat, FIoABoatState State);
+
+	UFUNCTION(Server, Reliable)
 	void Server_Skin(class AIoAAnimal* Animal);
 
 	UFUNCTION(Server, Reliable)
@@ -484,6 +545,25 @@ private:
 	/** Puts a tool back in its carry grip after a swing that used another. */
 	FTimerHandle GripTimer;
 
+	/** Attaches HeldComponent to the right hand and offset for Tool: the swing grip while bUsing, else the carry grip. */
+	void ApplyGrip(const UIoAItemData* Tool, bool bUsing);
+
+	/** Server: no tool swing starts before this time (combo recovery, being hit). */
+	float SwingReadyTime = -1000.f;
+
+	/** Server: index in the held weapon's AttackCombo of the last swing, and until when a press continues it. */
+	int32 ComboStep = 0;
+	float ComboContinueUntil = -1000.f;
+
+	/** Server: the weapon the combo belongs to (switching weapons starts over). */
+	TWeakObjectPtr<const UIoAItemData> ComboTool;
+
+	/** Server: the swing's hit on an animal, still to land. */
+	FTimerHandle StrikeTimer;
+
+	/** Server: a press kept for when the next swing is allowed. */
+	FTimerHandle BufferedSwingTimer;
+
 	/** The mannequin's own locomotion, restored when a tool with its own (HeldLocomotionAnim) is put away. */
 	UPROPERTY(Transient)
 	TSubclassOf<UAnimInstance> DefaultLocomotionAnim;
@@ -493,6 +573,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UIoAHudWidget> Hud = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UIoACombatFeedbackWidget> CombatFeedback = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UIoAInventoryWidget> InventoryScreen = nullptr;

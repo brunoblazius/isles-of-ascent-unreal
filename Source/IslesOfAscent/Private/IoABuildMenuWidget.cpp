@@ -101,7 +101,7 @@ void UIoABuildMenuWidget::Refresh()
 	TArray<UIoARecipeData*> Buildable;
 	for (UIoARecipeData* Recipe : Inv->TechTree->Recipes)
 	{
-		if (Recipe && Recipe->Placeable && !Recipe->Placeable->bBuildFromCrafting && Recipe->Result && Inv->IsRecipeUnlocked(Recipe))
+		if (Recipe && Recipe->Placeable && !Recipe->Placeable->bBuildFromCrafting && !Recipe->Placeable->Boat && Recipe->Result && Inv->IsRecipeUnlocked(Recipe))
 		{
 			Buildable.Add(Recipe);
 		}

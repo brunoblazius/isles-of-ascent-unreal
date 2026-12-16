@@ -31,6 +31,9 @@ protected:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	/** On every machine, after the recipe (and its mesh) arrive or change. */
+	virtual void OnRecipeApplied() {}
+
 private:
 	UFUNCTION()
 	void OnRep_Recipe();
