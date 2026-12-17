@@ -14,6 +14,7 @@
 #include "IoASaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "IoARainCollector.h"
 
 bool UIoASaveSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -65,6 +66,10 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 						}
 					}
 					Chest->SetItems(Contents);
+				}
+				if (AIoARainCollector* Collector = Cast<AIoARainCollector>(Piece))
+				{
+					Collector->SetWater(Saved.Amount);
 				}
 			}
 		}
@@ -152,6 +157,10 @@ void UIoASaveSubsystem::SaveNow()
 				{
 					Saved.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
 				}
+			}
+			if (const AIoARainCollector* Collector = Cast<AIoARainCollector>(*It))
+			{
+				Saved.Amount = Collector->GetWater();
 			}
 		}
 	}

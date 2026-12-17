@@ -28,6 +28,8 @@
 #include "IoAResourceNode.h"
 #include "IoASaveFiles.h"
 #include "IoAUIStyle.h"
+#include "IoAWeather.h"
+#include "IoARainCollector.h"
 
 void UIoAHudWidget::Init(UIoAInventoryComponent* InInventory)
 {
@@ -120,9 +122,18 @@ void UIoAHudWidget::BuildTree()
 		Vitals->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 3.f));
 		return Row;
 	};
+	WeatherText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 14, true, IoAUI::Text);
+	WeatherText->SetVisibility(ESlateVisibility::Collapsed);
+	Vitals->AddChildToVerticalBox(WeatherText)->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
 	UProgressBar* HealthOut = nullptr;
 	UProgressBar* BreathOut = nullptr;
 	Bar(TEXT("Vida"), FLinearColor(0.75f, 0.12f, 0.08f, 1.f), HealthOut);
+	UProgressBar* HungerOut = nullptr;
+	Bar(TEXT("Fome"), FLinearColor(0.85f, 0.45f, 0.1f, 1.f), HungerOut);
+	HungerBar = HungerOut;
+	UProgressBar* ThirstOut = nullptr;
+	Bar(TEXT("Sede"), FLinearColor(0.2f, 0.72f, 0.8f, 1.f), ThirstOut);
+	ThirstBar = ThirstOut;
 	BreathRow = Bar(TEXT("Fôlego"), FLinearColor(0.2f, 0.55f, 0.95f, 1.f), BreathOut);
 	HealthBar = HealthOut;
 	BreathBar = BreathOut;
@@ -201,8 +212,27 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		HealthBar->SetPercent(Vitals->GetHealth() / Vitals->MaxHealth);
 		BreathBar->SetPercent(Vitals->GetBreath() / Vitals->MaxBreath);
+		ThirstBar->SetPercent(Vitals->GetThirst() / Vitals->MaxThirst);
+		HungerBar->SetPercent(Vitals->GetHunger() / Vitals->MaxHunger);
 		const bool bShowBreath = Vitals->IsUnderwater() || Vitals->GetBreath() < Vitals->MaxBreath - 0.05f;
 		BreathRow->SetVisibility(bShowBreath ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	if (WeatherText)
+	{
+		const AIoAWeather* Weather = AIoAWeather::Get(this);
+		const APawn* Pawn = GetOwningPlayerPawn();
+		if (Weather && Pawn && Weather->IsRaining() && Weather->GetRainAmount() > 0.2f)
+		{
+			const bool bCovered = Weather->IsSheltered(Pawn->GetActorLocation() + FVector(0.f, 0.f, 60.f), Pawn);
+			WeatherText->SetText(FText::FromString(bCovered ? TEXT("Abrigado da chuva") : TEXT("Chovendo")));
+			WeatherText->SetColorAndOpacity(FSlateColor(bCovered ? IoAUI::Gold : FLinearColor(0.55f, 0.75f, 0.95f, 1.f)));
+			WeatherText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			WeatherText->SetVisibility(ESlateVisibility::Collapsed);
+		}
 	}
 
 	// Building takes over the prompt: what the click will build or take down, or why it cannot.
@@ -273,6 +303,21 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Dormir na {0} (renascer aqui e salvar)")), Bed->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoARainCollector* Collector = Inv && !bPanelOpen ? Inv->CollectorInReach() : nullptr)
+	{
+		const int32 Empty = Inv->CountFillable();
+		const bool bOk = Empty > 0 && Collector->GetWater() > 0;
+		const FText Water = FText::Format(FText::FromString(TEXT("água {0}/{1}{2}")), Collector->GetWater(), Collector->MaxWater,
+			FText::FromString(Collector->GetWater() < Collector->MaxWater && Collector->IsCatchingRain() ? TEXT(", enchendo") : TEXT("")));
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(Empty > 0
+			? FText::Format(FText::FromString(TEXT("Encher cuias no {0}  ({1})")), Collector->GetDisplayName(), Water)
+			: FText::Format(FText::FromString(TEXT("{0}  ({1}): sem cuias vazias")), Collector->GetDisplayName(), Water));
+		PromptText->SetColorAndOpacity(FSlateColor(bOk ? IoAUI::Text : IoAUI::TextDim));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
 	}

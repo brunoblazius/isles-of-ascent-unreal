@@ -15,6 +15,7 @@
 #include "IoAPlaceableData.h"
 #include "IoARecipeData.h"
 #include "IoAVitalsComponent.h"
+#include "IoAWeather.h"
 #include "Net/UnrealNetwork.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
@@ -79,6 +80,12 @@ AIoABoat::AIoABoat()
 	{
 		Rudder->SetStaticMesh(RudderMesh.Object);
 	}
+
+	Sail = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Sail"));
+	Sail->SetupAttachment(Mesh);
+	Sail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Sail->SetCanEverAffectNavigation(false);
+	Sail->SetVisibility(false);
 }
 
 bool AIoABoat::WaterSurfaceAt(const UWorld* World, const FVector& Location, bool bWaves, float& OutZ)
@@ -144,6 +151,14 @@ void AIoABoat::ApplyBoatData()
 		PilotSpot = Data->PilotSpot;
 		RudderSpot = Data->RudderSpot;
 		CargoSpot = Data->CargoSpot;
+		SeatHeight = Data->SeatHeight;
+		RudderTilt = Data->RudderTilt;
+		PaddleStroke = Data->PaddleStroke;
+		SailSwing = Data->SailSwing;
+		WindBoost = Data->SailMesh ? Data->WindBoost : 0.f;
+		Sail->SetStaticMesh(Data->SailMesh);
+		Sail->SetRelativeLocation(Data->SailSpot);
+		Sail->SetVisibility(Data->SailMesh != nullptr);
 	}
 	// Absolute, not multiplied: the save stores the actor transform (scale included), so a loaded boat arrives
 	// already scaled and multiplying again would grow it on every save and load.
@@ -277,12 +292,13 @@ void AIoABoat::OnRep_Net()
 void AIoABoat::ReceiveState(const FIoABoatState& InState)
 {
 	// One update covers a fraction of a second: anything farther than a second of top speed is refused.
-	if (FVector2D::Distance(InState.Position, Net.Position) > MaxSpeed + 200.f)
+	const float Top = MaxSpeed * (1.f + WindBoost);
+	if (FVector2D::Distance(InState.Position, Net.Position) > Top + 200.f)
 	{
 		return;
 	}
 	Net = InState;
-	Net.Speed = FMath::Clamp(Net.Speed, -MaxSpeed, MaxSpeed);
+	Net.Speed = FMath::Clamp(Net.Speed, -Top, Top);
 	NetAge = 0.f;
 }
 
@@ -317,8 +333,8 @@ void AIoABoat::SeatPilot(ACharacter* Who, bool bSeat)
 		{
 			Who->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		}
-		// Stand up on the deck, upright.
-		const FVector Deck = GetActorTransform().TransformPosition(PilotSpot);
+		// Stand up on the deck (or on the bench), upright.
+		const FVector Deck = GetActorTransform().TransformPosition(PilotSpot + FVector(0.f, 0.f, SeatHeight));
 		Who->SetActorLocationAndRotation(Deck + FVector(0.f, 0.f, HalfHeight + 5.f), FRotator(0.f, GetActorRotation().Yaw, 0.f));
 		Who->MoveIgnoreActorRemove(this);
 		ShowHeldTool(Who, true);
@@ -375,7 +391,7 @@ void AIoABoat::Steer(float DeltaSeconds)
 	const float Throttle = FMath::Clamp(Keys.X, -1.f, 1.f);
 	const float Turn = FMath::Clamp(Keys.Y, -1.f, 1.f);
 
-	const float Target = Throttle >= 0.f ? Throttle * MaxSpeed : Throttle * MaxSpeed * 0.4f;
+	const float Target = Throttle >= 0.f ? Throttle * GetWindSpeed() : Throttle * MaxSpeed * 0.4f;
 	const float Rate = FMath::Abs(Target) < FMath::Abs(Local.Speed) ? Acceleration * 1.5f : Acceleration;
 	Local.Speed = FMath::FInterpConstantTo(Local.Speed, Target, DeltaSeconds, Rate);
 	// Paddling turns it even when it is still, a bit faster once it moves.
@@ -464,6 +480,7 @@ void AIoABoat::Tick(float DeltaSeconds)
 
 	Float(DeltaSeconds);
 	UpdateRudder(DeltaSeconds);
+	UpdateSail(DeltaSeconds);
 	UpdatePilotPose();
 }
 
@@ -483,6 +500,7 @@ void AIoABoat::UpdatePilotPose()
 	if (UIoAHelmAnimInstance* Helm = Cast<UIoAHelmAnimInstance>(Leader->GetAnimInstance()))
 	{
 		Helm->Board = Rudder;
+		Helm->SeatHeight = SeatHeight * Mesh->GetRelativeScale3D().Z;
 	}
 }
 
@@ -494,9 +512,65 @@ void AIoABoat::UpdateRudder(float DeltaSeconds)
 	// The board stands up along Z with its blade across Y: turn the blade along the keel, lean the handle forward
 	// towards the pilot, then swing it around the lashing.
 	const FQuat Blade(FVector::UpVector, UE_HALF_PI);
-	const FQuat Lean(FVector::RightVector, FMath::DegreesToRadians(RudderTilt));
+	float Tilt = RudderTilt;
+	if (PaddleStroke > 0.f)
+	{
+		// Speed and turn are known on every machine, so everyone sees the same paddling.
+		const float Effort = Pilot ? FMath::Clamp(FMath::Max(FMath::Abs(Local.Speed) / FMath::Max(MaxSpeed, 1.f), FMath::Abs(Turn) * 0.6f), 0.f, 1.f) : 0.f;
+		StrokeAmount = FMath::FInterpTo(StrokeAmount, Effort, DeltaSeconds, 3.f);
+		StrokePhase = FMath::Fmod(StrokePhase + DeltaSeconds * FMath::Lerp(2.5f, 5.f, StrokeAmount), UE_TWO_PI);
+		Tilt += FMath::Sin(StrokePhase) * PaddleStroke * StrokeAmount;
+	}
+	const FQuat Lean(FVector::RightVector, FMath::DegreesToRadians(Tilt));
 	const FQuat Swing(FVector::UpVector, FMath::DegreesToRadians(RudderAngle));
 	Rudder->SetRelativeRotation(Swing * Lean * Blade);
+}
+
+void AIoABoat::WindOnBoat(float& OutAngle, float& OutStrength) const
+{
+	OutAngle = 0.f;
+	OutStrength = 0.f;
+	if (const AIoAWeather* Weather = AIoAWeather::Get(this))
+	{
+		const FVector Wind = Weather->GetWind();
+		// The wind vector points where the air goes: 0 means it pushes from right behind.
+		OutAngle = FMath::FindDeltaAngleDegrees(Local.Yaw, Wind.Rotation().Yaw);
+		OutStrength = FMath::Clamp(Wind.Size2D() / 650.f, 0.f, 1.f);
+	}
+}
+
+float AIoABoat::GetWindSpeed() const
+{
+	if (WindBoost <= 0.f)
+	{
+		return MaxSpeed;
+	}
+	float Angle, Strength;
+	WindOnBoat(Angle, Strength);
+	// cos: full push from behind, nothing across, drag from ahead (half as strong).
+	const float Push = FMath::Cos(FMath::DegreesToRadians(Angle));
+	return MaxSpeed * (1.f + WindBoost * Strength * (Push >= 0.f ? Push : Push * 0.5f));
+}
+
+void AIoABoat::UpdateSail(float DeltaSeconds)
+{
+	if (!Sail->GetStaticMesh() || !Sail->IsVisible())
+	{
+		return;
+	}
+	float Angle, Strength;
+	WindOnBoat(Angle, Strength);
+	SailTime += DeltaSeconds;
+	// A square sail turns round the mast to catch the wind, as far as the rigging lets it.
+	const float Target = FMath::Clamp(Angle, -SailSwing, SailSwing);
+	SailYaw = FMath::FInterpTo(SailYaw, Target, DeltaSeconds, 1.2f);
+	// Wind from ahead: the sail can't fill and flaps; otherwise it only stirs a little with the gusts.
+	const float Luff = FMath::GetMappedRangeValueClamped(FVector2D(100.f, 150.f), FVector2D(0.f, 1.f), FMath::Abs(Angle));
+	const float Flap = FMath::Sin(SailTime * 9.f) * 4.f * Luff * (0.4f + Strength)
+		+ FMath::Sin(SailTime * 1.7f) * 1.5f * Strength * (1.f - Luff);
+	// Full: it bellies forward a little (pitch), more with a stronger wind.
+	const float Belly = -4.f * Strength * (1.f - Luff);
+	Sail->SetRelativeRotation(FRotator(Belly, SailYaw + Flap, 0.f));
 }
 
 void AIoABoat::Float(float DeltaSeconds)

@@ -9,7 +9,7 @@ Modelagem: no Blender (`blender/Itens/`), com a geração por IA integrada; expo
 |---|---|---|---|---|---|---|---|
 | 1 | Jangada | 1 Primitiva | 0 | 450 | 35 | convés aberto | Em jogo |
 | 2 | Jangada aprimorada | 1 Primitiva | 12 | 500 | 40 | convés + baú + cobertura | Em jogo (melhoria na água, ver `Jangada_Estaleiro.md`) |
-| 3 | Canoa | 2 Madeira | 6 | 600 | 30 | 1–2 lugares | A fazer |
+| 3 | Canoa | 2 Madeira | 6 | 600 | 30 | 2 bancos, piloto sentado | Em jogo (17/12/2026) |
 | 4 | Veleiro pequeno | 3 Pedra | 20 | 700 (depende do vento) | 60 | convés | A fazer |
 | 5 | Veleiro grande | 4 Tijolo e metal | 40 | 800 (vento) | 120 | convés + porão | A fazer |
 | 6 | Barco a motor | 5 Industrial | 30 | 1100 | 80 | convés | A fazer |
@@ -26,8 +26,15 @@ Cada barco tem um `UIoABoatData` em `/Game/IoA/Items/Boats/` (`DA_Boat_Jangada`,
 
 Para um barco novo: copiar um `DA_Boat_*`, ajustar os números, criar o placeable, o item e as receitas, e apontar o `UpgradeTo` do barco anterior para a receita de melhoria dele.
 
+## Canoa (17/12/2026)
+- Receita no **Estaleiro**: 20 Madeira, 4 Tábua, 6 Corda. Nível II da árvore, 3 de conhecimento, depois da Jangada. Não é melhoria da jangada: é um barco à parte.
+- Perto da **proa**, E abre a carga (6 espaços); perto da **popa**, E embarca. O piloto vai **sentado** no banco de trás e rema.
+- Campos novos em `UIoABoatData`: `SeatHeight` (altura do banco, 0 = em pé), `RudderTilt` (inclinação do remo), `PaddleStroke` (balanço do remo ao remar). A pose sentada fica em `IoAHelmAnimInstance`.
+- Modelo: `blender/Itens/Canoa.blend` (Meshy por texto, 12 mil faces, piso interno subido para o mar não aparecer dentro, 16 peças de colisão). O visual é um pouco diferente do da folha `REF_Barcos_Evolucao.png` (proa erguida com corda).
+
 ## Ordem sugerida de trabalho
 1. ~~Rede da jangada (teste com 2 jogadores).~~ Feito em 15/12/2026.
 2. ~~Classe base de barco com dados por barco.~~ Feito em 16/12/2026 (`UIoABoatData`).
 3. ~~Baú de bordo~~ (16/12/2026); falta vento (veleiros), dano e afundamento.
-4. Barcos novos, um por vez, na ordem da tabela. Próximo: canoa.
+4. Barcos novos, um por vez, na ordem da tabela. ~~Canoa~~ (17/12/2026). Próximo: veleiro pequeno.
+5. Dano no casco (decidido em 17/12/2026, ainda não feito): só em **tempestade com ondas gigantes, furacão** ou ao **bater em pedra**. Chuva e vento comuns não danificam.

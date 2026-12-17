@@ -57,6 +57,14 @@ struct FIoAPlayerSave
 
 	UPROPERTY()
 	TArray<int32> UnlockedTiers;
+
+	/** Thirst when saved; below 0 = full (older saves). */
+	UPROPERTY()
+	float Thirst = -1.f;
+
+	/** Hunger when saved; below 0 = full (older saves). */
+	UPROPERTY()
+	float Hunger = -1.f;
 };
 
 /** Something a player built. */
@@ -74,6 +82,10 @@ struct FIoASavedPiece
 	/** Contents, for chests. */
 	UPROPERTY()
 	TArray<FIoASavedStack> Items;
+
+	/** Stored amount of a piece that keeps one (water in a rain collector). */
+	UPROPERTY()
+	int32 Amount = 0;
 };
 
 /** A used-up scattered instance and how long until it grows back. */

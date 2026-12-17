@@ -23,6 +23,10 @@ public:
 
 	float GetHealth() const { return Health; }
 	float GetBreath() const { return Breath; }
+	UFUNCTION(BlueprintPure, Category = "Vitals")
+	float GetThirst() const { return Thirst; }
+	UFUNCTION(BlueprintPure, Category = "Vitals")
+	float GetHunger() const { return Hunger; }
 	bool IsDead() const { return bDead; }
 	bool IsUnderwater() const { return bUnderwater; }
 
@@ -46,6 +50,40 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Vitals")
 	float HealthRegenPerSecond = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Vitals|Thirst", meta = (ClampMin = 1))
+	float MaxThirst = 100.f;
+
+	/** Minutes from full to empty. */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Thirst", meta = (ClampMin = 1))
+	float ThirstMinutes = 45.f;
+
+	/** Health lost per second while thirst is empty (and no regeneration). */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Thirst")
+	float ThirstDamagePerSecond = 0.5f;
+
+	/** Server: drinking. */
+	void Drink(float Amount);
+
+	/** Server: thirst loaded from the player's save (below 0 = full). */
+	void RestoreThirst(float Value);
+
+	UPROPERTY(EditAnywhere, Category = "Vitals|Hunger", meta = (ClampMin = 1))
+	float MaxHunger = 100.f;
+
+	/** Minutes from full to empty (slower than thirst). */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Hunger", meta = (ClampMin = 1))
+	float HungerMinutes = 60.f;
+
+	/** Health lost per second while hunger is empty (and no regeneration). */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Hunger")
+	float HungerDamagePerSecond = 0.3f;
+
+	/** Server: eating. */
+	void Eat(float Amount);
+
+	/** Server: hunger loaded from the player's save (below 0 = full). */
+	void RestoreHunger(float Value);
 
 	/** Server: this bed becomes where the player wakes up after dying (saved with the world). */
 	void SetBed(const FVector& Location);
@@ -105,6 +143,13 @@ private:
 
 	UPROPERTY(Replicated)
 	float Breath = 20.f;
+
+	UPROPERTY(Replicated)
+	float Thirst = 100.f;
+
+	/** 100 = well fed, 0 = starving. */
+	UPROPERTY(Replicated)
+	float Hunger = 100.f;
 
 	UPROPERTY(Replicated)
 	bool bUnderwater = false;

@@ -39,6 +39,7 @@
 #include "IoASaveSubsystem.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
+#include "IoARainCollector.h"
 #include "TimerManager.h"
 
 namespace
@@ -192,6 +193,8 @@ void UIoAInventoryComponent::ApplyCharacter(const FString& Id, const FIoAPlayerS
 		if (UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>())
 		{
 			Vitals->RestoreBed(Here->bHasBed, Here->BedLocation);
+			Vitals->RestoreThirst(Here->Thirst);
+			Vitals->RestoreHunger(Here->Hunger);
 		}
 	}
 	else
@@ -600,6 +603,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 			Server_UseBed(Bed);
 			return;
 		}
+		if (AIoARainCollector* Collector = CollectorInReach())
+		{
+			Server_FillFromCollector(Collector);
+			return;
+		}
 		if (AIoABoat* Boat = BoatInReach())
 		{
 			// Hammer in hand: improve the boat instead of boarding it.
@@ -627,6 +635,12 @@ void UIoAInventoryComponent::OnUseToolPressed()
 	// Both hands on the paddle.
 	if (PilotedBoat())
 	{
+		return;
+	}
+	// Food or a drink picked on the hotbar: the click uses it.
+	if (UIoAItemData* Held = GetEquipped(EIoAEquipSlot::Hand); Held && Held->IsConsumable())
+	{
+		RequestDrink(Held);
 		return;
 	}
 	// In build mode the click places (or takes down) a piece instead of swinging at resources.
@@ -1633,6 +1647,8 @@ void UIoAInventoryComponent::WriteSave(FIoAPlayerSave& Out) const
 	{
 		Out.bHasBed = Vitals->HasBed();
 		Out.BedLocation = Vitals->GetBedLocation();
+		Out.Thirst = Vitals->GetThirst();
+		Out.Hunger = Vitals->GetHunger();
 	}
 	for (const FIoAItemStack& Stack : Items)
 	{
@@ -1862,6 +1878,122 @@ AIoABed* UIoAInventoryComponent::BedInReach() const
 		}
 	}
 	return Best;
+}
+
+AIoARainCollector* UIoAInventoryComponent::CollectorInReach() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoARainCollector* Best = nullptr;
+	float BestDistance = InteractRange + 50.f;
+	for (TActorIterator<AIoARainCollector> It(GetWorld()); It; ++It)
+	{
+		const FVector ToIt = It->GetActorLocation() - Here;
+		const float Distance = ToIt.Size2D();
+		if (It->IsPlayerBuilt() && Distance < BestDistance && (Distance < 140.f || FVector::DotProduct(Facing, ToIt.GetSafeNormal2D()) > 0.35f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+int32 UIoAInventoryComponent::CountFillable() const
+{
+	int32 Count = 0;
+	for (const FIoAItemStack& Stack : Items)
+	{
+		if (Stack.Item && Stack.Item->FillsInto)
+		{
+			Count += Stack.Count;
+		}
+	}
+	return Count;
+}
+
+void UIoAInventoryComponent::Server_FillFromCollector_Implementation(AIoARainCollector* Collector)
+{
+	if (!Collector || FVector::Dist2D(Collector->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
+	{
+		return;
+	}
+	if (CountFillable() == 0)
+	{
+		Client_Notice(FText::FromString(TEXT("Você não tem cuias vazias")));
+		return;
+	}
+	if (Collector->GetWater() == 0)
+	{
+		Client_Notice(FText::FromString(TEXT("O coletor está vazio: espere a chuva")));
+		return;
+	}
+	// Fill stack by stack (a copy: filling changes the bag).
+	int32 Filled = 0;
+	const TArray<FIoAItemStack> Bag = Items;
+	for (const FIoAItemStack& Stack : Bag)
+	{
+		if (!Stack.Item || !Stack.Item->FillsInto)
+		{
+			continue;
+		}
+		const int32 Given = Collector->TakeWater(Stack.Count);
+		if (Given > 0)
+		{
+			RemoveItem(Stack.Item, Given);
+			AddItem(Stack.Item->FillsInto, Given);
+			Filled += Given;
+		}
+		if (Collector->GetWater() == 0)
+		{
+			break;
+		}
+	}
+	Client_Notice(FText::Format(FText::FromString(TEXT("Você encheu {0} {1}")), Filled, FText::FromString(Filled == 1 ? TEXT("cuia") : TEXT("cuias"))));
+}
+
+void UIoAInventoryComponent::RequestDrink(UIoAItemData* Item)
+{
+	Server_Drink(Item);
+}
+
+void UIoAInventoryComponent::Server_Drink_Implementation(UIoAItemData* Item)
+{
+	UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	// A drink in the hand (picked on the hotbar) counts too: the bag refills the hand while it has more.
+	const bool bHeld = Item && GetEquipped(EIoAEquipSlot::Hand) == Item;
+	if (!Item || !Item->IsConsumable() || !Vitals || Vitals->IsDead() || (CountItem(Item) <= 0 && !bHeld))
+	{
+		return;
+	}
+	// Refused only when it would do nothing at all: a coconut still feeds someone who is not thirsty.
+	const bool bThirsty = Item->IsDrink() && Vitals->GetThirst() < Vitals->MaxThirst - 0.5f;
+	const bool bHungry = Item->IsFood() && Vitals->GetHunger() < Vitals->MaxHunger - 0.5f;
+	if (!bThirsty && !bHungry)
+	{
+		Client_Notice(FText::FromString(Item->IsFood() ? TEXT("Você não está com fome") : TEXT("Você não está com sede")));
+		return;
+	}
+	if (CountItem(Item) > 0)
+	{
+		RemoveItem(Item, 1);
+	}
+	else
+	{
+		Equipped[static_cast<int32>(EIoAEquipSlot::Hand)] = nullptr;
+		OnRep_Equipped();
+	}
+	Vitals->Drink(Item->ThirstRestore);
+	Vitals->Eat(Item->HungerRestore);
+	if (Item->DrinkLeaves)
+	{
+		AddItem(Item->DrinkLeaves, 1);
+	}
 }
 
 AIoAAnimal* UIoAInventoryComponent::AnimalInReach(bool bDead, float Reach) const

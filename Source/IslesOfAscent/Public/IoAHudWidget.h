@@ -79,4 +79,14 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> BreathRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UProgressBar> ThirstBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UProgressBar> HungerBar;
+
+	/** "Chovendo" / "Abrigado da chuva" above the health bar while it rains. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> WeatherText;
 };

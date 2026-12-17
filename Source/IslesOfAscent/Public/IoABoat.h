@@ -131,6 +131,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	float RudderSwing = 25.f;
 
+	/** Bench height above PilotSpot, for a pilot who sits (0 = stands). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float SeatHeight = 0.f;
+
+	/** How much the board strokes like a paddle while under way (deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float PaddleStroke = 0.f;
+
+	/** The sail (boat data SailMesh), turned round the mast by the wind on every machine. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMeshComponent> Sail;
+
+	/** Top speed with the wind right now (MaxSpeed and the sail's push or drag). */
+	float GetWindSpeed() const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -189,6 +204,20 @@ private:
 	void UpdateRudder(float DeltaSeconds);
 
 	float RudderAngle = 0.f;
+	/** Where the paddle is in its stroke (radians), and how hard it paddles (0-1). */
+	float StrokePhase = 0.f;
+	float StrokeAmount = 0.f;
+
+	/** Turns the sail to the wind, and makes it flutter when the wind comes from ahead. */
+	void UpdateSail(float DeltaSeconds);
+
+	/** Wind angle from the bow (0 = right behind) and strength 0-1, both 0 without weather. */
+	void WindOnBoat(float& OutAngle, float& OutStrength) const;
+
+	float SailYaw = 0.f;
+	float SailSwing = 50.f;
+	float WindBoost = 0.f;
+	float SailTime = 0.f;
 
 	/** Every machine: keeps the pilot's hidden mesh in the helm pose (clothing changes set it back). */
 	void UpdatePilotPose();

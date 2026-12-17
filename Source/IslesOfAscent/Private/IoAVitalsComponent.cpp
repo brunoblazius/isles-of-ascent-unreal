@@ -51,6 +51,8 @@ void UIoAVitalsComponent::BeginPlay()
 	Super::BeginPlay();
 	Health = MaxHealth;
 	Breath = MaxBreath;
+	Thirst = MaxThirst;
+	Hunger = MaxHunger;
 	if (ACharacter* Character = Cast<ACharacter>(GetOwner()); Character && GetOwner()->HasAuthority())
 	{
 		Character->LandedDelegate.AddDynamic(this, &UIoAVitalsComponent::OnLanded);
@@ -105,8 +107,90 @@ void UIoAVitalsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	else
 	{
 		Breath = FMath::Min(MaxBreath, Breath + DeltaTime * 4.f);
-		Health = FMath::Min(MaxHealth, Health + HealthRegenPerSecond * DeltaTime);
+		if (Thirst > 0.f && Hunger > 0.f)
+		{
+			Health = FMath::Min(MaxHealth, Health + HealthRegenPerSecond * DeltaTime);
+		}
 	}
+
+	Thirst = FMath::Max(0.f, Thirst - MaxThirst / (ThirstMinutes * 60.f) * DeltaTime);
+	if (Thirst <= 0.f)
+	{
+		ApplyDamage(ThirstDamagePerSecond * DeltaTime);
+	}
+
+	Hunger = FMath::Max(0.f, Hunger - MaxHunger / (HungerMinutes * 60.f) * DeltaTime);
+	if (Hunger <= 0.f)
+	{
+		ApplyDamage(HungerDamagePerSecond * DeltaTime);
+	}
+}
+
+void UIoAVitalsComponent::Eat(float Amount)
+{
+	if (!bDead)
+	{
+		Hunger = FMath::Min(MaxHunger, Hunger + Amount);
+	}
+}
+
+void UIoAVitalsComponent::RestoreHunger(float Value)
+{
+	Hunger = Value < 0.f ? MaxHunger : FMath::Clamp(Value, 0.f, MaxHunger);
+}
+
+void UIoAVitalsComponent::Drink(float Amount)
+{
+	if (!bDead)
+	{
+		Thirst = FMath::Min(MaxThirst, Thirst + Amount);
+	}
+}
+
+void UIoAVitalsComponent::RestoreThirst(float Value)
+{
+	Thirst = Value < 0.f ? MaxThirst : FMath::Clamp(Value, 0.f, MaxThirst);
+}
+
+namespace
+{
+	// Tests: IoA.Hunger 20 sets every player's hunger (server).
+	FAutoConsoleCommandWithWorldAndArgs GHungerCommand(
+		TEXT("IoA.Hunger"),
+		TEXT("IoA.Hunger <0-100>: sets every player's hunger, 0 = starving (server, tests)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (!World || Args.Num() == 0)
+			{
+				return;
+			}
+			for (TActorIterator<ACharacter> It(World); It; ++It)
+			{
+				if (UIoAVitalsComponent* Vitals = It->FindComponentByClass<UIoAVitalsComponent>(); Vitals && It->HasAuthority())
+				{
+					Vitals->RestoreHunger(FMath::Max(0.f, FCString::Atof(*Args[0])));
+				}
+			}
+		}));
+
+	// Tests: IoA.Thirst 20 sets every player's thirst (server).
+	FAutoConsoleCommandWithWorldAndArgs GThirstCommand(
+		TEXT("IoA.Thirst"),
+		TEXT("IoA.Thirst <0-100>: sets every player's thirst (server, tests)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (!World || Args.Num() == 0)
+			{
+				return;
+			}
+			for (TActorIterator<ACharacter> It(World); It; ++It)
+			{
+				if (UIoAVitalsComponent* Vitals = It->FindComponentByClass<UIoAVitalsComponent>(); Vitals && It->HasAuthority())
+				{
+					Vitals->RestoreThirst(FCString::Atof(*Args[0]));
+				}
+			}
+		}));
 }
 
 void UIoAVitalsComponent::OnLanded(const FHitResult& Hit)
@@ -266,6 +350,8 @@ void UIoAVitalsComponent::Server_Respawn_Implementation()
 	Character->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	Health = MaxHealth;
 	Breath = MaxBreath;
+	Thirst = FMath::Max(Thirst, MaxThirst * 0.5f);
+	Hunger = FMath::Max(Hunger, MaxHunger * 0.5f);
 	FallSpeed = 0.f;
 	bDead = false;
 	OnRep_Dead();
@@ -276,6 +362,8 @@ void UIoAVitalsComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Health, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Breath, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Thirst, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Hunger, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, bUnderwater, COND_OwnerOnly);
 	DOREPLIFETIME(UIoAVitalsComponent, bDead);
 }

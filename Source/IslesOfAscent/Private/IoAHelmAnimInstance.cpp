@@ -17,6 +17,8 @@ namespace
 	constexpr float Crouch = 4.f;        // knees slightly bent (cm)
 	constexpr float Lean = 4.f;          // forward, on each of three spine bones (deg)
 	constexpr float HandleInset = 6.f;   // grip centre below the top of the board (cm)
+	constexpr float SeatedHip = 11.f;    // hip joint above the bench (cm)
+	constexpr float SeatedLegs = 52.f;   // feet in front of the hips (cm)
 
 	FCompactPoseBoneIndex Bone(const FBoneContainer& Bones, const TCHAR* Name)
 	{
@@ -57,6 +59,7 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 	FVector Handle = FVector::ZeroVector;
 	FVector Grip = FVector(-8.f, 0.f, 0.f);
 	bool bHasHandle = false;
+	float SeatHeight = 0.f;
 	/** Added to the aim until the visible fist is on the handle: the retarget does not copy positions exactly. */
 	FVector Correction = FVector::ZeroVector;
 
@@ -65,6 +68,7 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 		FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 		const UIoAHelmAnimInstance* Helm = CastChecked<UIoAHelmAnimInstance>(Instance);
 		Idle = Helm->Idle;
+		SeatHeight = Helm->SeatHeight;
 		if (Idle && Idle->GetPlayLength() > 0.f)
 		{
 			Time = FMath::Fmod(Time + DeltaSeconds, Idle->GetPlayLength());
@@ -128,8 +132,15 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 			Before.InitPose(Output.Pose);
 			LeftFoot = Before.GetComponentSpaceTransform(FootL).GetLocation() + FVector(FootSpread, 0.f, 0.f);
 			RightFoot = Before.GetComponentSpaceTransform(FootR).GetLocation() - FVector(FootSpread, 0.f, 0.f);
+			if (SeatHeight > 0.f)
+			{
+				// Hips down onto the bench, feet on the floor in front.
+				Drop = Before.GetComponentSpaceTransform(Pelvis).GetLocation().Z - SeatHeight - SeatedHip;
+				LeftFoot.Y += SeatedLegs;
+				RightFoot.Y += SeatedLegs;
+			}
 			// A low handle out of the arm's reach: bend the knees more.
-			if (bHasHandle)
+			else if (bHasHandle)
 			{
 				const FVector Shoulder = Before.GetComponentSpaceTransform(UpperR).GetLocation();
 				const FVector Elbow = Before.GetComponentSpaceTransform(LowerR).GetLocation();

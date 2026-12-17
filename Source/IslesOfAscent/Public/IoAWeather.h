@@ -1,0 +1,238 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "IoAWeather.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UAudioComponent;
+class UStaticMesh;
+class UMaterialInterface;
+class USoundBase;
+class UMaterialInstanceDynamic;
+class UDirectionalLightComponent;
+class USkyLightComponent;
+class UExponentialHeightFogComponent;
+class UVolumetricCloudComponent;
+
+/**
+ * Rain and wind for the whole island. One per level (placed in the map).
+ * The server decides when it rains and where the wind blows, and replicates that; every machine draws
+ * its own drops around its camera, darkens its own sky and plays its own sound.
+ * Drops stop on the first thing above the ground (roofs, the raft's cover, tree tops), so a covered
+ * spot stays dry; IsSheltered() is the same test for gameplay.
+ * In a strong rain lightning strikes now and then: a flash, a bolt in the sky and the thunder after it
+ * (later the farther it fell), the same strike on every machine.
+ * Console (server): IoA.Rain 1 / IoA.Rain 0 to start or stop it now, IoA.Lightning to strike now.
+ */
+UCLASS()
+class ISLESOFASCENT_API AIoAWeather : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AIoAWeather();
+
+	static AIoAWeather* Get(const UObject* WorldContext);
+
+	/** 0 = dry, 1 = full rain, eased over FadeTime on each machine. */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	float GetRainAmount() const { return RainAmount; }
+
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	bool IsRaining() const { return bRaining; }
+
+	/** Horizontal wind in cm/s (direction and strength). */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	FVector GetWind() const;
+
+	/** Something solid above Location (a roof, a cover, a tree) keeps the rain off. */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	bool IsSheltered(const FVector& Location, const AActor* Ignore = nullptr) const;
+
+	/** Server: start or stop the rain now; the cycle carries on from there. */
+	void SetRaining(bool bRain);
+
+	/** Server: a lightning strike now, somewhere around the island. */
+	void StrikeLightning();
+
+	/** Seconds of dry weather between rains (random in range). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Cycle")
+	FVector2D ClearDuration = FVector2D(360.f, 900.f);
+
+	/** Seconds each rain lasts (random in range). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Cycle")
+	FVector2D RainDuration = FVector2D(120.f, 300.f);
+
+	/** Seconds the rain takes to build up or die down. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Cycle")
+	float FadeTime = 15.f;
+
+	/** Wind strength in cm/s, dry and in rain. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Wind")
+	FVector2D ClearWind = FVector2D(120.f, 320.f);
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Wind")
+	FVector2D RainWind = FVector2D(350.f, 650.f);
+
+	/** Drops drawn around the camera at full rain. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Drops")
+	int32 MaxDrops = 1600;
+
+	/** Horizontal radius around the camera where drops fall (cm). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Drops")
+	float DropRadius = 1500.f;
+
+	/** How high above the camera drops start (cm). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Drops")
+	float DropHeight = 1200.f;
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Drops")
+	float FallSpeed = 1300.f;
+
+	/** Streak length and width (cm). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Drops")
+	FVector2D DropSize = FVector2D(65.f, 1.6f);
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Drops")
+	TObjectPtr<UStaticMesh> DropMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Drops")
+	TObjectPtr<UMaterialInterface> DropMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	TObjectPtr<USoundBase> RainSound;
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	float RainVolume = 0.8f;
+
+	/** Sun, sky light and fog at full rain, relative to the map's own values. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sky")
+	float RainSunScale = 0.3f;
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Sky")
+	float RainSkyLightScale = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Sky")
+	float RainFogScale = 3.f;
+
+	/** Cloud material "Cloud_GlobalCoverage" at full rain (the map's value when dry). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sky")
+	float RainCloudCoverage = 0.35f;
+
+	/** Seconds between strikes while it rains hard (random in range). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	FVector2D LightningInterval = FVector2D(12.f, 40.f);
+
+	/** How hard it must rain (0-1) for lightning. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	float LightningMinRain = 0.8f;
+
+	/** How far from the players strikes fall (cm). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	FVector2D LightningDistance = FVector2D(50000.f, 250000.f);
+
+	/** Height of the bolt, from the sea up into the clouds (cm). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	float BoltHeight = 120000.f;
+
+	/** Light of the flash (lux) for the nearest strike. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	float FlashIntensity = 12.f;
+
+	/** The sky light is multiplied by 1 + this during the flash. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	float FlashSkyLight = 3.f;
+
+	/** Thunder sounds (one is picked per strike). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	TArray<TObjectPtr<USoundBase>> ThunderSounds;
+
+	UPROPERTY(EditAnywhere, Category = "Weather|Lightning")
+	float ThunderVolume = 1.f;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+	void ServerCycle(float Now);
+
+	/** Everyone: the strike's flash, bolt and thunder. Yaw and Distance are from the island's middle (this actor). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_Lightning(float Yaw, float Distance, int32 Seed);
+
+	void BuildBolt(const FVector& Base, const FVector& Camera, int32 Seed);
+	void UpdateLightning(float DeltaSeconds, const FVector& Camera);
+	/** Brightness of the flash at Age seconds after the strike (0-1): two or three quick pulses. */
+	float FlashAt(float Age) const;
+	void UpdateDrops(float DeltaSeconds, const FVector& Camera);
+	void UpdateSky();
+	void UpdateSound(const FVector& Camera);
+	void FindSky();
+	float FloorAt(const FVector& Point, const FVector& Camera);
+	void RespawnDrop(int32 Index, const FVector& Camera, bool bAnywhere);
+
+	UPROPERTY(Replicated)
+	bool bRaining = false;
+
+	/** Wind the server is steering towards; every machine eases its own copy to it. */
+	UPROPERTY(Replicated)
+	float WindYawTarget = 0.f;
+
+	UPROPERTY(Replicated)
+	float WindStrengthTarget = 200.f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UInstancedStaticMeshComponent> Drops;
+
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UAudioComponent> Sound;
+
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UInstancedStaticMeshComponent> Bolt;
+
+	/** Lights the island from the strike's side during the flash. */
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UDirectionalLightComponent> FlashLight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BoltMID;
+
+	float NextLightningTime = 0.f;
+	/** Seconds since this machine's last strike (below 0: none going on). */
+	float FlashAge = -1.f;
+	float FlashNear = 1.f;
+	float AppliedFlash = 0.f;
+	TArray<FVector2D> FlashPulses;  // (start, strength)
+	struct FThunder { float Time; float Volume; float Pitch; int32 Index; };
+	TArray<FThunder> Thunders;
+	FLinearColor BaseLightningColor = FLinearColor::Black;
+
+	float RainAmount = 0.f;
+	float AppliedSkyAmount = -1.f;
+	float WindYaw = 0.f;
+	float WindStrength = 200.f;
+	float NextChangeTime = 0.f;
+	float NextWindTime = 0.f;
+	bool bVisuals = false;
+	float SoundShelter = 0.f;
+
+	TArray<FVector> DropPos;
+	TArray<FTransform> DropXforms;
+	int32 ActiveDrops = 0;
+
+	/** Highest surface under each 1.5 m cell near the camera, with the time it was measured. */
+	struct FCell { float Z; float Time; };
+	TMap<FIntPoint, FCell> Floors;
+	int32 TracesThisFrame = 0;
+
+	TWeakObjectPtr<UDirectionalLightComponent> Sun;
+	TWeakObjectPtr<USkyLightComponent> SkyLight;
+	TWeakObjectPtr<UExponentialHeightFogComponent> Fog;
+	TWeakObjectPtr<UVolumetricCloudComponent> Clouds;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CloudMID;
+	float BaseSun = 0.f, BaseSkyLight = 0.f, BaseFog = 0.f, BaseCoverage = 0.f;
+};

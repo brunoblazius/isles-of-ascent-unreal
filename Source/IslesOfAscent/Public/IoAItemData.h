@@ -185,6 +185,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
 	TObjectPtr<class UIoARecipeData> PlaceRecipe = nullptr;
 
+	/** A drink: clicking it in the bag restores this much thirst. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drink", meta = (ClampMin = 0))
+	float ThirstRestore = 0.f;
+
+	/** Food: eating it restores this much hunger. An item can be both (a coconut). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Food", meta = (ClampMin = 0))
+	float HungerRestore = 0.f;
+
+	/** What stays in the bag after drinking or eating (the empty gourd). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drink")
+	TObjectPtr<UIoAItemData> DrinkLeaves = nullptr;
+
+	/** An empty container: a rain collector turns it into this item. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Drink")
+	TObjectPtr<UIoAItemData> FillsInto = nullptr;
+
+	bool IsDrink() const { return ThirstRestore > 0.f; }
+	bool IsFood() const { return HungerRestore > 0.f; }
+	/** Clicking it in the bag (or with it in the hand) uses it up. */
+	bool IsConsumable() const { return IsDrink() || IsFood(); }
+
 	bool IsWearable() const { return EquipSlot != EIoAEquipSlot::None && EquipSlot != EIoAEquipSlot::Count; }
 
 	/** The garment mesh for Body (EquipMesh when it has no variant of its own). */

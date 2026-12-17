@@ -125,13 +125,21 @@ void UIoAInventoryWidget::Refresh()
 			UIoAItemData* Item = Items[Index].Item;
 			UButton* Button = IoAUI::MakeButton(WidgetTree);
 			Button->SetContent(Cell);
-			const TCHAR* Hint = Item->PlaceRecipe ? TEXT("{0}\n{1}\n(clique para posicionar)")
+			const TCHAR* Hint = Item->IsFood() ? TEXT("{0}\n{1}\n(clique para comer)")
+				: Item->IsDrink() ? TEXT("{0}\n{1}\n(clique para beber)")
+				: Item->PlaceRecipe ? TEXT("{0}\n{1}\n(clique para posicionar)")
 				: !Item->IsWearable() ? TEXT("{0}\n{1}")
 				: Item->EquipSlot == EIoAEquipSlot::Hand ? TEXT("{0}\n{1}\n(clique para equipar, 1-7 para a barra)") : TEXT("{0}\n{1}\n(clique para vestir)");
 			Button->SetToolTipText(FText::Format(FText::FromString(Hint), IoAUI::ItemName(Item), Item->Description));
 			TWeakObjectPtr<UIoAItemData> HoverItem = Item;
 			OnHover(Button, [this, HoverItem] { HoveredItem = HoverItem; }, [this, HoverItem] { if (HoveredItem == HoverItem) HoveredItem = nullptr; });
-			if (Item->PlaceRecipe)
+			if (Item->IsConsumable())
+			{
+				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
+				TWeakObjectPtr<UIoAItemData> WeakItem = Item;
+				OnClick(Button, [WeakInv, WeakItem] { if (WeakInv.IsValid()) WeakInv->RequestDrink(WeakItem.Get()); });
+			}
+			else if (Item->PlaceRecipe)
 			{
 				// A station kit: close the bag and show it as a ghost to put down.
 				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;

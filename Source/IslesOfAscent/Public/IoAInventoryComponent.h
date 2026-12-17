@@ -278,6 +278,16 @@ public:
 	/** The bed the player is next to and facing, if any (E sleeps: respawn point + save). */
 	class AIoABed* BedInReach() const;
 
+	/** The rain collector the player is next to and facing, if any (E fills the empty gourds). */
+	class AIoARainCollector* CollectorInReach() const;
+
+	/** Empty containers in the bag that a rain collector can fill. */
+	int32 CountFillable() const;
+
+	/** Drinks one of Item (a drink in the bag). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestDrink(UIoAItemData* Item);
+
 	/** The chest the player is next to and facing, if any (E opens it). */
 	class AIoAChest* ChestInReach() const;
 
@@ -455,6 +465,12 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_UseBed(class AIoABed* Bed);
+
+	UFUNCTION(Server, Reliable)
+	void Server_FillFromCollector(class AIoARainCollector* Collector);
+
+	UFUNCTION(Server, Reliable)
+	void Server_Drink(UIoAItemData* Item);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Board(class AIoABoat* Boat);
