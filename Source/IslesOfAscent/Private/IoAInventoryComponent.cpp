@@ -41,6 +41,10 @@
 #include "Net/UnrealNetwork.h"
 #include "IoARainCollector.h"
 #include "TimerManager.h"
+#include "IoAArrow.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/SpringArmComponent.h"
 
 namespace
 {
@@ -56,7 +60,9 @@ namespace
 
 UIoAInventoryComponent::UIoAInventoryComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	// Ticks only while a bow is drawn (and the camera eases back after).
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	SetIsReplicatedByDefault(true);
 
 	Hotbar.SetNum(HotbarSize);
@@ -471,6 +477,7 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 	if (UseToolAction)
 	{
 		LocalInput->BindAction(UseToolAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::OnUseToolPressed);
+		LocalInput->BindAction(UseToolAction, ETriggerEvent::Completed, this, &UIoAInventoryComponent::OnUseToolReleased);
 	}
 	for (int32 Index = 0; Index < HotbarActions.Num() && Index < HotbarSize; ++Index)
 	{
@@ -621,6 +628,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 			}
 			return;
 		}
+		if (AIoAArrow* Arrow = ArrowInReach())
+		{
+			Server_PickUpArrow(Arrow);
+			return;
+		}
 		if (AIoAAnimal* Carcass = AnimalInReach(true, InteractRange + 80.f))
 		{
 			Server_Skin(Carcass);
@@ -643,6 +655,12 @@ void UIoAInventoryComponent::OnUseToolPressed()
 		RequestDrink(Held);
 		return;
 	}
+	// A bow: holding the click draws it, letting go shoots.
+	if (const UIoAItemData* Held = GetEquipped(EIoAEquipSlot::Hand); Held && Held->IsRangedWeapon())
+	{
+		StartDraw();
+		return;
+	}
 	// In build mode the click places (or takes down) a piece instead of swinging at resources.
 	UIoABuildComponent* Build = GetOwner()->FindComponentByClass<UIoABuildComponent>();
 	if (Build && Build->HandlePrimary())
@@ -650,6 +668,11 @@ void UIoAInventoryComponent::OnUseToolPressed()
 		return;
 	}
 	RequestUseTool();
+}
+
+void UIoAInventoryComponent::OnUseToolReleased()
+{
+	ReleaseDraw();
 }
 
 void UIoAInventoryComponent::ToggleInventoryScreen()
@@ -757,6 +780,8 @@ void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, KnowledgePoints, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, UnlockedRecipes, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, UnlockedTiers, COND_OwnerOnly);
+	// The owner predicts its own draw.
+	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, bDrawingBow, COND_SkipOwner);
 }
 
 int32 UIoAInventoryComponent::CountItem(const UIoAItemData* Item) const
@@ -1204,8 +1229,15 @@ void UIoAInventoryComponent::ApplyGrip(const UIoAItemData* Tool, bool bUsing)
 	USkeletalMeshComponent* Mannequin = Character ? Character->GetMesh() : nullptr;
 
 	USceneComponent* Hand = Body;
+	FName Bone = HandBoneName;
 	FTransform Offset = Tool ? Tool->HoldOffset : FTransform::Identity;
-	if (Tool && Tool->bCarryOnBodyHand && Body)
+	if (Tool && Tool->bHoldInLeftHand)
+	{
+		// A bow in the left hand of the body the player sees; the right hand pulls the string.
+		Bone = LeftHandBoneName;
+		Offset = bUsing && Tool->bUseHoldWhenUsing ? Tool->UseHoldOffset : Tool->HoldOffset;
+	}
+	else if (Tool && Tool->bCarryOnBodyHand && Body)
 	{
 		// Always in the fingers the player sees; the swing may use its own grip (UseHoldOffset, also on the body's hand).
 		Offset = bUsing && Tool->bUseHoldWhenUsing ? Tool->UseHoldOffset : Tool->CarryHoldOffset;
@@ -1224,9 +1256,9 @@ void UIoAInventoryComponent::ApplyGrip(const UIoAItemData* Tool, bool bUsing)
 	{
 		Offset = Tool->UseHoldOffset;
 	}
-	if (Hand && HeldComponent->GetAttachParent() != Hand)
+	if (Hand && (HeldComponent->GetAttachParent() != Hand || HeldComponent->GetAttachSocketName() != Bone))
 	{
-		HeldComponent->AttachToComponent(Hand, FAttachmentTransformRules::KeepRelativeTransform, HandBoneName);
+		HeldComponent->AttachToComponent(Hand, FAttachmentTransformRules::KeepRelativeTransform, Bone);
 	}
 	HeldComponent->SetRelativeTransform(Offset);
 }
@@ -2028,10 +2060,29 @@ void UIoAInventoryComponent::Server_Skin_Implementation(AIoAAnimal* Animal)
 		return;
 	}
 	const FText Name = Animal->GetDisplayName();
+	// Whole arrows still in the carcass come back with the skinning.
+	TArray<AActor*> Attached;
+	Animal->GetAttachedActors(Attached);
+	TArray<AIoAArrow*> Arrows;
+	for (AActor* Actor : Attached)
+	{
+		if (AIoAArrow* Arrow = Cast<AIoAArrow>(Actor))
+		{
+			Arrows.Add(Arrow);
+		}
+	}
 	if (Animal->Skin(this))
 	{
 		AddKnowledge(PointsPerHarvest);
 		Client_Notice(FText::Format(FText::FromString(TEXT("{0} esfolado")), Name));
+		for (AIoAArrow* Arrow : Arrows)
+		{
+			if (UIoAItemData* Ammo = Arrow->GetAmmo(); Ammo && AddItem(Ammo, 1) > 0)
+			{
+				Client_ItemGained(Ammo, 1);
+			}
+			Arrow->Destroy();
+		}
 	}
 }
 
@@ -2165,4 +2216,335 @@ void UIoAInventoryComponent::Server_BoatState_Implementation(AIoABoat* Boat, FIo
 	{
 		Boat->ReceiveState(State);
 	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Bow: hold the click to draw, let go to shoot.
+
+float UIoAInventoryComponent::GetDrawFraction() const
+{
+	const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	if (!bDrawingBow || !Bow || !Bow->IsRangedWeapon())
+	{
+		return 0.f;
+	}
+	return FMath::Clamp((GetWorld()->GetTimeSeconds() - DrawStartTime) / FMath::Max(Bow->DrawTime, 0.05f), 0.f, 1.f);
+}
+
+void UIoAInventoryComponent::StartDraw()
+{
+	const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	if (bDrawingBow || !Bow || !Bow->IsRangedWeapon() || IsAnyScreenOpen() || PilotedBoat())
+	{
+		return;
+	}
+	if (CountItem(Bow->AmmoItem) <= 0)
+	{
+		OnNotice.Broadcast(FText::Format(FText::FromString(TEXT("Sem {0}")), (Bow->AmmoItem ? Bow->AmmoItem->DisplayName : FText::GetEmpty())));
+		return;
+	}
+	// The owner does not wait for the server to show its own draw.
+	bDrawingBow = true;
+	DrawStartTime = GetWorld()->GetTimeSeconds();
+	ApplyDrawState();
+	if (!GetOwner()->HasAuthority())
+	{
+		Server_StartDraw();
+	}
+	else
+	{
+		Server_StartDraw_Implementation();
+	}
+}
+
+void UIoAInventoryComponent::ReleaseDraw()
+{
+	if (!bDrawingBow)
+	{
+		return;
+	}
+	const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	const bool bShoot = Bow && Bow->IsRangedWeapon() && GetDrawFraction() >= Bow->MinDrawFraction;
+
+	// The point under the crosshair: what the camera looks at, past the player.
+	FVector Target = GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 5000.f;
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr; PC && PC->PlayerCameraManager)
+	{
+		const FVector Start = PC->PlayerCameraManager->GetCameraLocation();
+		const FVector End = Start + PC->PlayerCameraManager->GetCameraRotation().Vector() * 15000.f;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(IoABowAim), false, GetOwner());
+		FHitResult Hit;
+		Target = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) ? Hit.ImpactPoint : End;
+		// Something right in front of the camera (the player's own shoulder area): aim through it.
+		if (FVector::Dist(Start, Target) < 250.f)
+		{
+			Target = End;
+		}
+	}
+	if (!GetOwner()->HasAuthority())
+	{
+		bDrawingBow = false;
+		ApplyDrawState();
+		Server_ReleaseDraw(Target, bShoot);
+	}
+	else
+	{
+		// The host is its own server: that call ends the draw.
+		Server_ReleaseDraw_Implementation(Target, bShoot);
+	}
+}
+
+void UIoAInventoryComponent::Server_StartDraw_Implementation()
+{
+	const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	if (!Bow || !Bow->IsRangedWeapon() || CountItem(Bow->AmmoItem) <= 0 || PilotedBoat())
+	{
+		bDrawingBow = false;
+		ApplyDrawState();
+		return;
+	}
+	bDrawingBow = true;
+	DrawStartTime = GetWorld()->GetTimeSeconds();
+	ApplyDrawState();
+	if (Bow->DrawMontage)
+	{
+		Multicast_PlayHarvest(Bow->DrawMontage);
+	}
+}
+
+void UIoAInventoryComponent::Server_ReleaseDraw_Implementation(FVector_NetQuantize Target, bool bShoot)
+{
+	UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	// The server's own clock decides how far the string came back (a little slack for the trip over the network).
+	const float Held = GetWorld()->GetTimeSeconds() - DrawStartTime + 0.1f;
+	const float Draw = Bow && Bow->IsRangedWeapon() ? FMath::Clamp(Held / FMath::Max(Bow->DrawTime, 0.05f), 0.f, 1.f) : 0.f;
+	const bool bWasDrawing = bDrawingBow;
+	bDrawingBow = false;
+	ApplyDrawState();
+	if (!bShoot || !bWasDrawing || !Bow || !Bow->IsRangedWeapon() || Draw < Bow->MinDrawFraction)
+	{
+		if (Bow && Bow->DrawMontage)
+		{
+			if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+			{
+				Character->StopAnimMontage(Bow->DrawMontage);
+			}
+		}
+		return;
+	}
+	UIoAItemData* Ammo = Bow->AmmoItem;
+	if (!RemoveItem(Ammo, 1))
+	{
+		Client_Notice(FText::Format(FText::FromString(TEXT("Sem {0}")), (Ammo ? Ammo->DisplayName : FText::GetEmpty())));
+		return;
+	}
+
+	// Leaves the bow, in front of the chest; aims a little high so it drops onto the crosshair.
+	const AActor* Owner = GetOwner();
+	const FVector Origin = Owner->GetActorLocation() + FVector(0.f, 0.f, 50.f) + Owner->GetActorForwardVector() * 45.f;
+	const float Speed = Bow->ShotSpeed * FMath::Lerp(0.55f, 1.f, Draw);
+	const float Distance = FVector::Dist(Origin, Target);
+	const float Flight = Distance / Speed;
+	const float Gravity = -GetWorld()->GetGravityZ();
+	const FVector Aim = Target + FVector(0.f, 0.f, FMath::Min(0.5f * Gravity * Flight * Flight, Distance * 0.5f));
+	const FVector Velocity = (Aim - Origin).GetSafeNormal() * Speed;
+
+	FActorSpawnParameters Params;
+	Params.Owner = GetOwner();
+	Params.Instigator = Cast<APawn>(GetOwner());
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AIoAArrow* Arrow = GetWorld()->SpawnActor<AIoAArrow>(AIoAArrow::StaticClass(), Origin, Velocity.Rotation(), Params))
+	{
+		Arrow->Launch(Ammo, Velocity, Bow->RangedDamage * FMath::Lerp(0.4f, 1.f, Draw));
+	}
+	if (Bow->ShootMontage)
+	{
+		Multicast_PlayHarvest(Bow->ShootMontage);
+	}
+}
+
+void UIoAInventoryComponent::OnRep_DrawingBow()
+{
+	DrawStartTime = GetWorld()->GetTimeSeconds();
+	ApplyDrawState();
+}
+
+void UIoAInventoryComponent::ApplyDrawState()
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!Movement)
+	{
+		return;
+	}
+	if (!bCameraDefaultsKnown)
+	{
+		bCameraDefaultsKnown = true;
+		DefaultWalkSpeed = Movement->MaxWalkSpeed;
+		bDefaultOrientToMovement = Movement->bOrientRotationToMovement;
+		if (const USpringArmComponent* Arm = Character->FindComponentByClass<USpringArmComponent>())
+		{
+			DefaultArmLength = Arm->TargetArmLength;
+			DefaultSocketOffset = Arm->SocketOffset;
+		}
+		if (const UCameraComponent* Camera = Character->FindComponentByClass<UCameraComponent>())
+		{
+			DefaultFieldOfView = Camera->FieldOfView;
+		}
+	}
+	// Drawing: faces where the camera looks and walks slowly.
+	Character->bUseControllerRotationYaw = bDrawingBow;
+	Movement->bOrientRotationToMovement = bDrawingBow ? false : bDefaultOrientToMovement;
+	Movement->MaxWalkSpeed = bDrawingBow ? DefaultWalkSpeed * AimWalkScale : DefaultWalkSpeed;
+	SetComponentTickEnabled(true);
+
+	// The bow turns upright and points ahead in the aiming hand, and hangs again after the shot.
+	const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	if (Bow && Bow->IsRangedWeapon() && Bow->bUseHoldWhenUsing)
+	{
+		FTimerManager& Timers = GetWorld()->GetTimerManager();
+		Timers.ClearTimer(GripTimer);
+		if (bDrawingBow)
+		{
+			ApplyGrip(Bow, true);
+		}
+		else
+		{
+			Timers.SetTimer(GripTimer, FTimerDelegate::CreateWeakLambda(this, [this]
+			{
+				const UIoAItemData* Held = GetEquipped(EIoAEquipSlot::Hand);
+				if (!bDrawingBow && Held)
+				{
+					ApplyGrip(Held, false);
+				}
+			}), 0.6f, false);
+		}
+	}
+	// An arrow on the string, for everyone to see.
+	UStaticMesh* ArrowLook = Bow && Bow->AmmoItem ? Bow->AmmoItem->ProjectileMesh.Get() : nullptr;
+	if (bDrawingBow && ArrowLook && !NockedArrow)
+	{
+		NockedArrow = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("NockedArrow"));
+		NockedArrow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		NockedArrow->SetupAttachment(GetOwner()->GetRootComponent());
+		NockedArrow->RegisterComponent();
+	}
+	if (NockedArrow)
+	{
+		NockedArrow->SetStaticMesh(ArrowLook);
+		NockedArrow->SetVisibility(false);
+	}
+}
+
+void UIoAInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	// The bow was put away (or the player boarded) mid-draw.
+	if (bDrawingBow && GetOwner()->HasAuthority())
+	{
+		const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+		if (!Bow || !Bow->IsRangedWeapon() || PilotedBoat())
+		{
+			bDrawingBow = false;
+			ApplyDrawState();
+		}
+	}
+
+	UpdateNockedArrow();
+
+	// The owner's camera eases in over the shoulder and back out.
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (Pawn && Pawn->IsLocallyControlled() && bCameraDefaultsKnown)
+	{
+		AimBlend = FMath::FInterpConstantTo(AimBlend, bDrawingBow ? 1.f : 0.f, DeltaTime, 5.f);
+		const float Ease = FMath::SmoothStep(0.f, 1.f, AimBlend);
+		if (USpringArmComponent* Arm = Pawn->FindComponentByClass<USpringArmComponent>())
+		{
+			Arm->TargetArmLength = FMath::Lerp(DefaultArmLength, AimArmLength, Ease);
+			Arm->SocketOffset = FMath::Lerp(DefaultSocketOffset, AimSocketOffset, Ease);
+		}
+		if (UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>())
+		{
+			Camera->SetFieldOfView(FMath::Lerp(DefaultFieldOfView, AimFieldOfView, Ease));
+		}
+		if (!bDrawingBow && AimBlend <= 0.f)
+		{
+			SetComponentTickEnabled(false);
+		}
+	}
+	else if (!bDrawingBow)
+	{
+		SetComponentTickEnabled(false);
+	}
+}
+
+AIoAArrow* UIoAInventoryComponent::ArrowInReach() const
+{
+	const FVector Here = GetOwner()->GetActorLocation();
+	AIoAArrow* Best = nullptr;
+	float BestDist = InteractRange;
+	for (TActorIterator<AIoAArrow> It(GetWorld()); It; ++It)
+	{
+		if (!It->CanPickUp())
+		{
+			continue;
+		}
+		const float Dist = FVector::Dist(It->GetActorLocation(), Here);
+		if (Dist < BestDist)
+		{
+			Best = *It;
+			BestDist = Dist;
+		}
+	}
+	return Best;
+}
+
+void UIoAInventoryComponent::Server_PickUpArrow_Implementation(AIoAArrow* Arrow)
+{
+	if (!Arrow || !Arrow->CanPickUp() || FVector::Dist(Arrow->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 150.f)
+	{
+		return;
+	}
+	UIoAItemData* Ammo = Arrow->GetAmmo();
+	if (AddItem(Ammo, 1) > 0)
+	{
+		Client_ItemGained(Ammo, 1);
+		Arrow->Destroy();
+	}
+	else
+	{
+		Client_Notice(FText::FromString(TEXT("Mochila cheia")));
+	}
+}
+
+void UIoAInventoryComponent::UpdateNockedArrow()
+{
+	if (!NockedArrow)
+	{
+		return;
+	}
+	USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName);
+	// Shown once the string hand has come back to the bow (the first part of the draw reaches for the arrow).
+	const bool bShow = bDrawingBow && Body && GetDrawFraction() >= 0.55f && Body->DoesSocketExist(TEXT("middle_01_r"));
+	NockedArrow->SetVisibility(bShow);
+	if (!bShow)
+	{
+		return;
+	}
+	auto Fist = [Body](const TCHAR* A, const TCHAR* B)
+	{
+		return (Body->GetSocketLocation(A) + Body->GetSocketLocation(B)) * 0.5f;
+	};
+	// The nock sits on the string between the index and middle fingers; the shaft rests on top of the bow fist, on
+	// the index knuckle (the fist's top is from the little finger toward the index), not through the hand.
+	const FVector StringHand = Fist(TEXT("index_02_r"), TEXT("middle_02_r"));
+	const FVector Index = Body->GetSocketLocation(TEXT("index_01_l"));
+	const FVector FistUp = (Index - Body->GetSocketLocation(TEXT("pinky_01_l"))).GetSafeNormal();
+	const FVector BowHand = Index + FistUp * ArrowRestHeight;
+	const FVector Along = (BowHand - StringHand).GetSafeNormal();
+	// The mesh's origin is the head: it sits ahead of the bow by what the shaft is longer than the draw.
+	const float Length = NockedArrow->GetStaticMesh() ? NockedArrow->GetStaticMesh()->GetBoundingBox().GetSize().X : 75.f;
+	NockedArrow->SetWorldLocationAndRotation(StringHand + Along * (Length - 3.f), Along.Rotation());
 }

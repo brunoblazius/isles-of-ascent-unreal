@@ -31,3 +31,13 @@ Thumbs.db
 
 # Codex construction experiment kept aside (not compiled)
 _CodexBackup/
+
+# === Claude Code Game Studios ===
+CLAUDE.local.md
+project.local.yaml
+production/session-logs/
+production/session-state/
+.claude/agent-memory/
+
+# Downloaded archives (their extracted FBX files are kept)
+SourceArt/**/*.zip

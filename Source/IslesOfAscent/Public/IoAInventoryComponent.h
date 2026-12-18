@@ -355,8 +355,45 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Clothing")
 	FName HandBoneName = TEXT("hand_r");
 
+	/** Body bone a left-handed tool (a bow) is attached to. */
+	UPROPERTY(EditAnywhere, Category = "Clothing")
+	FName LeftHandBoneName = TEXT("hand_l");
+
+	/** Drawing a bow: the camera comes in over the right shoulder. */
+	UPROPERTY(EditAnywhere, Category = "Ranged")
+	float AimArmLength = 150.f;
+
+	UPROPERTY(EditAnywhere, Category = "Ranged")
+	FVector AimSocketOffset = FVector(0.f, 60.f, -25.f);
+
+	UPROPERTY(EditAnywhere, Category = "Ranged")
+	float AimFieldOfView = 70.f;
+
+	/** Walk speed while drawing, as a share of the normal one. */
+	UPROPERTY(EditAnywhere, Category = "Ranged", meta = (ClampMin = 0.1, ClampMax = 1))
+	float AimWalkScale = 0.45f;
+
+	/** Is the player drawing the bow in hand (every machine; drives the aim pose). */
+	UFUNCTION(BlueprintPure, Category = "Ranged")
+	bool IsDrawingBow() const { return bDrawingBow; }
+
+	/** 0..1, how far the string is pulled (every machine). */
+	UFUNCTION(BlueprintPure, Category = "Ranged")
+	float GetDrawFraction() const;
+
+	/** What pressing and letting go of the use button does (tests and scripted input). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void PressUseTool() { OnUseToolPressed(); }
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ReleaseUseTool() { OnUseToolReleased(); }
+
+	/** A landed arrow next to the player (E picks it up). */
+	class AIoAArrow* ArrowInReach() const;
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -369,7 +406,57 @@ private:
 	void TeardownLocalPlayer();
 	void OnInteractPressed();
 	void OnUseToolPressed();
+	void OnUseToolReleased();
 	void OnHotbarPressed(int32 Index);
+
+	/** Local: starts pulling the bow in hand (if there is ammo). */
+	void StartDraw();
+
+	/** Local: lets go: shoots at what the crosshair is on if the draw was long enough, else just lowers the bow. */
+	void ReleaseDraw();
+
+	UFUNCTION(Server, Reliable)
+	void Server_StartDraw();
+
+	/** Target: the point under the crosshair (the server aims from the bow at it). */
+	UFUNCTION(Server, Reliable)
+	void Server_ReleaseDraw(FVector_NetQuantize Target, bool bShoot);
+
+	UFUNCTION(Server, Reliable)
+	void Server_PickUpArrow(class AIoAArrow* Arrow);
+
+	/** Every machine: turns with the camera and walks slower while drawing (and back). */
+	void ApplyDrawState();
+
+	UFUNCTION()
+	void OnRep_DrawingBow();
+
+	/** Replicated: the aim pose and the crosshair follow it. */
+	UPROPERTY(ReplicatedUsing = OnRep_DrawingBow)
+	bool bDrawingBow = false;
+
+	/** The arrow on the string while drawing (every machine; only a look). */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> NockedArrow = nullptr;
+
+	/** Every machine: puts the nocked arrow between the hands (from the string hand to past the bow hand). */
+	void UpdateNockedArrow();
+
+	/** How far above the bow hand's index knuckle the nocked arrow rests (cm): on top of the fist, not through it. */
+	UPROPERTY(EditDefaultsOnly, Category = "Bow")
+	float ArrowRestHeight = 2.5f;
+
+	/** When the current draw started (server and the owning client). */
+	float DrawStartTime = 0.f;
+
+	/** Local camera blend towards the aim view (0 normal, 1 aiming) and the view it came from. */
+	float AimBlend = 0.f;
+	bool bCameraDefaultsKnown = false;
+	float DefaultArmLength = 0.f;
+	FVector DefaultSocketOffset = FVector::ZeroVector;
+	float DefaultFieldOfView = 90.f;
+	float DefaultWalkSpeed = 0.f;
+	bool bDefaultOrientToMovement = true;
 	void FaceLocation(const FVector& Location) const;
 	AIoAResourceNode* FindNodeInReach(bool bNeedsTool) const;
 	bool HarvestTarget(const FIoAHarvestTarget& Target);

@@ -1,0 +1,46 @@
+# CCGS (Claude Code Game Studios) — configuração do projeto.
+# Esquema completo: .claude/docs/effects-map.md. Preferências pessoais: project.local.yaml (fora do Git).
+# Instalado sem hooks e sem as permissões do template (só agentes, comandos, regras e modelos).
+
+schema_version: 1
+
+framework:
+  version: 1.3.0
+  last_upgraded: 2026-11-09
+
+project:
+  name: "Isles of Ascent"
+  genre: "Survival co-op (1-4 jogadores), ilhas e navegação"
+  version: "0.1.0"
+  stage: Production
+  kind: game
+  goal: sell
+
+engine:
+  name: "Unreal"
+  version: "5.8"
+  language: "C++"
+  rendering: "Lumen + Nanite (deferred)"
+  physics: "Chaos"
+  code_root: "Source/IslesOfAscent"
+
+specialists:
+  code: "unreal-specialist"
+  shader: "unreal-specialist"
+  ui: "ue-umg-specialist"
+  additional: ["ue-replication-specialist", "ue-blueprint-specialist", "ue-gas-specialist"]
+
+naming:
+  classes: PascalCase
+  variables: PascalCase
+  constants: SCREAMING_SNAKE
+  signals: "PascalCase On<Event>"
+  files: PascalCase
+  scenes: PascalCase
+
+commands:
+  build: '& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" IslesOfAscentEditor Win64 Development "-Project=C:\Users\Bruno Blazius\Project\isles-of-ascent-unreal\IslesOfAscent.uproject" -WaitMutex'
+  run: 'Start-Process "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList ''"C:\Users\Bruno Blazius\Project\isles-of-ascent-unreal\IslesOfAscent.uproject"'''
+
+updates:
+  check: false

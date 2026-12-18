@@ -89,4 +89,12 @@ private:
 	/** "Chovendo" / "Abrigado da chuva" above the health bar while it rains. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> WeatherText;
+
+	/** Centre of the screen while a bow is drawn: brightens as the string comes back. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Crosshair;
+
+	/** Arrows left, under the crosshair while a bow is in hand. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> AmmoText;
 };

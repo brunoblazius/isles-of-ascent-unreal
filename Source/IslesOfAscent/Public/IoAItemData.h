@@ -177,6 +177,51 @@ public:
 		return Montage && (Montage == UseMontage || AttackCombo.ContainsByPredicate([Montage](const FIoAAttackStep& Step) { return Step.Montage == Montage; }));
 	}
 
+	/** A bow: hold the click to draw (aiming over the shoulder), let go to shoot one AmmoItem. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	TObjectPtr<UIoAItemData> AmmoItem = nullptr;
+
+	/** Damage of a shot at full draw (a quick shot does less, down to MinDrawFraction of it). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr", ClampMin = 0))
+	float RangedDamage = 35.f;
+
+	/** Seconds to reach full draw. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr", ClampMin = 0.05))
+	float DrawTime = 0.9f;
+
+	/** Arrow speed at full draw (cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr", ClampMin = 100))
+	float ShotSpeed = 5000.f;
+
+	/** Letting go before this share of DrawTime does not shoot. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr", ClampMin = 0, ClampMax = 1))
+	float MinDrawFraction = 0.3f;
+
+	/** Played (upper body) when the draw starts and when the arrow leaves. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
+	TObjectPtr<UAnimMontage> DrawMontage = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
+	TObjectPtr<UAnimMontage> ShootMontage = nullptr;
+
+	/** Locomotion while drawing (aim walk); none keeps HeldLocomotionAnim. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
+	TSubclassOf<UAnimInstance> AimLocomotionAnim;
+
+	/** HeldMesh goes in the left hand (a bow); the right hand is free to pull the string. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	bool bHoldInLeftHand = false;
+
+	/** Ammo: the mesh that flies and sticks where it lands (+X forward, tip at the front). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged")
+	TObjectPtr<UStaticMesh> ProjectileMesh = nullptr;
+
+	/** Ammo: chance (0..1) it breaks when it hits an animal instead of staying to be picked up. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = 0, ClampMax = 1))
+	float BreakChance = 0.3f;
+
+	bool IsRangedWeapon() const { return AmmoItem != nullptr; }
+
 	/** In the hand, opens the build menu (right click) and places pieces (left click). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bIsBuildTool = false;

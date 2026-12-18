@@ -30,6 +30,7 @@
 #include "IoAUIStyle.h"
 #include "IoAWeather.h"
 #include "IoARainCollector.h"
+#include "IoAArrow.h"
 
 void UIoAHudWidget::Init(UIoAInventoryComponent* InInventory)
 {
@@ -78,6 +79,14 @@ void UIoAHudWidget::BuildTree()
 	Prompt = PromptPanel;
 	Prompt->SetVisibility(ESlateVisibility::Collapsed);
 	Place(Prompt, FVector2D(0.5f, 1.f), FVector2D(0.f, -122.f));
+
+	Crosshair = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("+")), 26, true);
+	Crosshair->SetJustification(ETextJustify::Center);
+	Crosshair->SetVisibility(ESlateVisibility::Collapsed);
+	Place(Crosshair, FVector2D(0.5f, 0.5f), FVector2D::ZeroVector);
+	AmmoText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 14, true, IoAUI::Gold);
+	AmmoText->SetVisibility(ESlateVisibility::Collapsed);
+	Place(AmmoText, FVector2D(0.5f, 0.5f), FVector2D(0.f, 34.f));
 
 	UBorder* ToastPanel = IoAUI::MakePanel(WidgetTree, FMargin(12.f, 6.f), 10.f);
 	UHorizontalBox* ToastRow = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -235,6 +244,20 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 	}
 
+	// Bow in hand: arrows left; drawing: the crosshair, solid once the string is all the way back.
+	{
+		const UIoAItemData* Held = Inv ? Inv->GetEquipped(EIoAEquipSlot::Hand) : nullptr;
+		const bool bBow = Held && Held->IsRangedWeapon() && !bPanelOpen;
+		if (bBow)
+		{
+			AmmoText->SetText(FText::Format(FText::FromString(TEXT("{0}: {1}")), IoAUI::ItemName(Held->AmmoItem), Inv->CountItem(Held->AmmoItem)));
+		}
+		AmmoText->SetVisibility(bBow && Inv->IsDrawingBow() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Crosshair->SetVisibility(bBow && Inv->IsDrawingBow() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		const float Draw = Inv ? Inv->GetDrawFraction() : 0.f;
+		Crosshair->SetColorAndOpacity(FSlateColor(Draw >= 1.f ? IoAUI::Gold : FLinearColor(1.f, 1.f, 1.f, 0.35f + 0.5f * Draw)));
+	}
+
 	// Building takes over the prompt: what the click will build or take down, or why it cannot.
 	const UIoABuildComponent* Build = Inv ? Inv->GetOwner()->FindComponentByClass<UIoABuildComponent>() : nullptr;
 	if (Build && Build->IsBuilding() && !bPanelOpen)
@@ -341,6 +364,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Remar na {0}")), Boat->GetDisplayName()));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoAArrow* Arrow = Inv && !bPanelOpen ? Inv->ArrowInReach() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Pegar {0}")), IoAUI::ItemName(Arrow->GetAmmo())));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
