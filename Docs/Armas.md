@@ -69,7 +69,7 @@ Ainda **não** testado: segundo jogador (o código replica: estado de puxar, voo
 
 - A corda do arco não se curva ao puxar (o arco é uma malha estática).
 - Testar com dois jogadores.
-- Próximas armas da Bíblia: porrete (era 1), machadinha (era 2).
+- Próxima arma da Bíblia: machadinha (era 2).
 
 ## Código
 
@@ -87,3 +87,15 @@ Para testar por script: `inv.press_use_tool()` / `inv.release_use_tool()`.
 Observação: tirar foto do PIE pelo MCP (capture_image) às vezes solta o clique e encerra a puxada; não acontece jogando.
 
 Modelos: `blender/Itens/Armas.blend` (arco e flecha feitos por script, textura de paleta `T_Armas_BaseColor`).
+
+## Porrete (era 1)
+
+- Item `DA_Item_Porrete` (cópia do machado de pedra): mão direita, `AttackDamage` 22, alcance 190 cm, reação de
+  acerto `AM_Lanca_Hit`. Não corta árvore nem quebra pedra (as coletas exigem a ferramenta exata).
+- Receita `DA_Recipe_Porrete`: **3 Madeira + 2 Fibra**, à mão (sem estação), era I, 1 ponto de conhecimento,
+  depois do Machado de Pedra.
+- Golpe: `AM_Chop` (o `UAL_Sword_Attack`, o mesmo do machado), um golpe só, sem combo: o projeto não tem outras
+  animações de golpe com uma mão. Para um combo, falta um pacote de golpes (ex.: Mixamo Sword And Shield).
+- Modelo `SM_Porrete` feito no Blender (`blender/Itens/Armas.blend`, mesma textura `T_Armas_BaseColor`): 78 cm,
+  cabeça de 11 cm com nós, cabo enrolado em fibra; origem no meio do cabo, como o machado. Ícone `T_Icon_Porrete`.
+- Testado: golpe a 1,5 m de um javali tira 22 (número e barra de vida aparecem).
