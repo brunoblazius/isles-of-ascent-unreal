@@ -69,7 +69,7 @@ Ainda **não** testado: segundo jogador (o código replica: estado de puxar, voo
 
 - A corda do arco não se curva ao puxar (o arco é uma malha estática).
 - Testar com dois jogadores.
-- Próxima arma da Bíblia: machadinha (era 2).
+- Próximo passo (usuário): roupa de couro.
 
 ## Código
 
@@ -99,3 +99,10 @@ Modelos: `blender/Itens/Armas.blend` (arco e flecha feitos por script, textura d
 - Modelo `SM_Porrete` feito no Blender (`blender/Itens/Armas.blend`, mesma textura `T_Armas_BaseColor`): 78 cm,
   cabeça de 11 cm com nós, cabo enrolado em fibra; origem no meio do cabo, como o machado. Ícone `T_Icon_Porrete`.
 - Testado: golpe a 1,5 m de um javali tira 22 (número e barra de vida aparecem).
+
+## Machado de Pedra como arma (no lugar da machadinha)
+
+- A Bíblia lista a machadinha nas armas da era 2, mas ela ficava "um machado que não corta". Decisão do usuário
+  (19/12/2026): **não há machadinha**; o **Machado de Pedra** corta árvore e também é arma.
+- `DA_Item_Machado_Pedra`: `AttackDamage` 12 → **20**, reação de acerto `AM_Lanca_Hit`, descrição nova.
+  Comparação: porrete 22 (arma dedicada, era I), machado 20, lança 35.

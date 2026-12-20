@@ -1434,6 +1434,19 @@ void UIoAInventoryComponent::ApplyClothing()
 
 	if (TorsoSkinMaterial && HiddenMaterial)
 	{
+		// An override list with empty entries renders those sections with the default (grey) material:
+		// give every other slot its own material before swapping the torso one.
+		if (BodyType && BodyType->Mesh)
+		{
+			const TArray<FSkeletalMaterial>& Materials = BodyType->Mesh->GetMaterials();
+			for (int32 Index = 0; Index < Materials.Num(); ++Index)
+			{
+				if (Index != TorsoSkinMaterialIndex)
+				{
+					Body->SetMaterial(Index, Materials[Index].MaterialInterface.Get());
+				}
+			}
+		}
 		Body->SetMaterial(TorsoSkinMaterialIndex, bHideTorso ? HiddenMaterial.Get() : TorsoSkinMaterial.Get());
 	}
 	if (BodyType && BodyType->Mesh)
