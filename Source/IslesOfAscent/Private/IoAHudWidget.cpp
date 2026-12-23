@@ -33,6 +33,7 @@
 #include "IoATannery.h"
 #include "IoAStorageComponent.h"
 #include "IoAArrow.h"
+#include "IoADroppedItem.h"
 
 void UIoAHudWidget::Init(UIoAInventoryComponent* InInventory)
 {
@@ -304,6 +305,17 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		return;
 	}
 
+	if (const AIoADroppedItem* Drop = Inv && !bPanelOpen ? Inv->DropInReach() : nullptr; Drop && Inv->GetSpaceFor(Drop->GetItem()) > 0)
+	{
+		const FText Name = Drop->GetCount() > 1
+			? FText::Format(FText::FromString(TEXT("{0} {1}")), FText::AsNumber(Drop->GetCount()), IoAUI::ItemName(Drop->GetItem())) : IoAUI::ItemName(Drop->GetItem());
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Pegar {0}")), Name));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
 	if (const AIoACraftingStation* Station = Inv && !bPanelOpen ? Inv->StationInReach() : nullptr)
 	{
 		// What E does here and what waits in the station: "Usar Bancada (2 prontos)", "Curtir 3 peles no Curtume (curtindo 4, próxima em 3:56)".
@@ -388,6 +400,17 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Remar na {0}")), Boat->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoADroppedItem* Drop = Inv && !bPanelOpen ? Inv->DropInReach() : nullptr; Drop && Inv->GetSpaceFor(Drop->GetItem()) <= 0)
+	{
+		const FText Name = Drop->GetCount() > 1
+			? FText::Format(FText::FromString(TEXT("{0} {1}")), FText::AsNumber(Drop->GetCount()), IoAUI::ItemName(Drop->GetItem())) : IoAUI::ItemName(Drop->GetItem());
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("Pegar {0}: mochila cheia")), Name));
+		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Warning));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
 	}

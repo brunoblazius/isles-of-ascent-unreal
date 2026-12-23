@@ -146,6 +146,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void RequestMoveBagSlot(int32 From, int32 To);
 
+	/** Throws Count of the bag stack at Index on the ground in front of the player (0 = the whole stack). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestDropBagSlot(int32 Index, int32 Count = 0);
+
+	/** Throws what is worn or held in Slot on the ground. */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestDropEquipped(EIoAEquipSlot Slot);
+
+	/** Something thrown on the ground next to the player (E picks it up). */
+	class AIoADroppedItem* DropInReach() const;
+
+	/** Q with the bag open: throws one of the stack under the mouse (with Shift, all of it). */
+	void OnDropPressed();
+
 	/** Puts the bag's raw hides in a tannery to cure (as many as it has room for). */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void RequestTannerHides(class AIoATannery* Tannery);
@@ -477,6 +491,20 @@ private:
 	/** Every machine: puts the nocked arrow between the hands (from the string hand to past the bow hand). */
 	void UpdateNockedArrow();
 
+	/** The two halves of the bow string while it is pulled (every machine; only a look). */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> StringUpper = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> StringLower = nullptr;
+
+	/** From the hand to where the lower half touches the chest. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> StringTouch = nullptr;
+
+	/** Bends the string (and the bow) to Hand while pulled; otherwise puts the plain bow back. */
+	void UpdateBowString(bool bPulled, const FVector& Hand);
+
 	/** How far above the bow hand's index knuckle the nocked arrow rests (cm): on top of the fist, not through it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Bow")
 	float ArrowRestHeight = 2.5f;
@@ -548,6 +576,19 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_MoveBagSlot(int32 From, int32 To);
+
+	/** Item: what the client saw in that slot, in case the bag changed meanwhile. */
+	UFUNCTION(Server, Reliable)
+	void Server_DropBagSlot(int32 Index, UIoAItemData* Item, int32 Count);
+
+	UFUNCTION(Server, Reliable)
+	void Server_DropEquipped(EIoAEquipSlot Slot);
+
+	UFUNCTION(Server, Reliable)
+	void Server_PickUpDrop(class AIoADroppedItem* Drop);
+
+	/** Neither dead nor out of the game: may throw things. */
+	bool CanDropItems() const;
 
 	/** Station within reach of this player for taking from it or crafting into it. */
 	bool IsStationInReach(const class AIoACraftingStation* Station) const;

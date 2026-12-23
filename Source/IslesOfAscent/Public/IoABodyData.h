@@ -75,6 +75,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (ClampMin = "0"))
 	float NockAwayFromChest = 0.f;
 
+	/** The lower half of a pulled bow string bends round the chest this far (cm), so it doesn't cut into it; 0 = straight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grip", meta = (ClampMin = 0))
+	float StringRoundChest = 0.f;
+
+	/** Where along that half, from the hand, it touches the chest (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grip", meta = (ClampMin = 1))
+	float StringTouchesAt = 14.f;
+
 	/** Copies the body's pose onto the worn garments (on this body's skeleton). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
 	TSubclassOf<UAnimInstance> GearAnimClass;

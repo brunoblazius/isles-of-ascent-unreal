@@ -30,6 +30,9 @@ public:
 	/** Bag item under the mouse, so number keys can file it into the hotbar. */
 	UIoAItemData* GetHoveredItem() const { return HoveredItem.Get(); }
 
+	/** Bag slot under the mouse right now (INDEX_NONE = none). */
+	int32 GetBagSlotUnderMouse() const;
+
 protected:
 	virtual void BuildTree() override;
 	virtual void Refresh() override;

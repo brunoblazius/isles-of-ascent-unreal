@@ -19,6 +19,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IoABuildComponent.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
@@ -75,7 +76,21 @@ void UIoAInventoryWidget::BuildTree()
 	GearRow->AddChildToHorizontalBox(RightSlots)->SetVerticalAlignment(VAlign_Center);
 	HandSlot = WidgetTree->ConstructWidget<UVerticalBox>();
 
-	Body->AddChildToVerticalBox(IoAUI::MakeFooter(WidgetTree, {FText::FromString(TEXT("Arrastar para mover")), FText::FromString(TEXT("Clique direito para equipar"))}));
+	Body->AddChildToVerticalBox(IoAUI::MakeFooter(WidgetTree, {FText::FromString(TEXT("Arrastar para mover")), FText::FromString(TEXT("Clique direito para equipar")),
+		FText::FromString(TEXT("Q ou arrastar para fora: jogar no chão"))}));
+}
+
+int32 UIoAInventoryWidget::GetBagSlotUnderMouse() const
+{
+	const FVector2D Mouse = FSlateApplication::Get().GetCursorPos();
+	for (int32 Index = 0; BagGrid && Index < BagGrid->GetChildrenCount(); ++Index)
+	{
+		if (BagGrid->GetChildAt(Index)->GetCachedGeometry().IsUnderLocation(Mouse))
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
 }
 
 void UIoAInventoryWidget::Refresh()

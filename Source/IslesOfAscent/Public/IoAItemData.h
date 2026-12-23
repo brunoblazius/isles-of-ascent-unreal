@@ -208,6 +208,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
 	TSubclassOf<UAnimInstance> AimLocomotionAnim;
 
+	/** Shown instead of HeldMesh while the string is pulled: the bow alone, its string drawn apart up to the hand. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
+	TObjectPtr<UStaticMesh> StringlessMesh = nullptr;
+
+	/** A piece of string 100 cm long along +X, stretched from each end of the bow to the hand. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
+	TObjectPtr<UStaticMesh> StringMesh = nullptr;
+
+	/** Where the string is tied, on the bow's mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
+	FVector StringTop = FVector(-18.5f, 0.f, 65.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "AmmoItem != nullptr"))
+	FVector StringBottom = FVector(-18.5f, 0.f, -65.f);
+
+	/** How much the limbs bend at full draw (0 = rigid). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = 0, ClampMax = 1))
+	float LimbFlex = 0.3f;
+
 	/** HeldMesh goes in the left hand (a bow); the right hand is free to pull the string. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bHoldInLeftHand = false;

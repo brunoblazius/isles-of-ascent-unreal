@@ -44,6 +44,7 @@
 #include "IoAStorageComponent.h"
 #include "TimerManager.h"
 #include "IoAArrow.h"
+#include "IoADroppedItem.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -520,6 +521,7 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 	EscapeInput->BindKey(EKeys::Escape, IE_Pressed, this, &UIoAInventoryComponent::OnEscapePressed);
 	// F closes the tech tree (K opens and closes it too).
 	EscapeInput->BindKey(EKeys::F, IE_Pressed, this, &UIoAInventoryComponent::OnTechTreeClosePressed);
+	EscapeInput->BindKey(EKeys::Q, IE_Pressed, this, &UIoAInventoryComponent::OnDropPressed);
 	PC->PushInputComponent(EscapeInput);
 
 	if (HudClass)
@@ -612,6 +614,12 @@ void UIoAInventoryComponent::OnInteractPressed()
 	}
 	if (!IsAnyScreenOpen())
 	{
+		// Something on the ground comes before what it lies next to, unless it would not fit.
+		if (AIoADroppedItem* Drop = DropInReach(); Drop && GetSpaceFor(Drop->GetItem()) > 0)
+		{
+			Server_PickUpDrop(Drop);
+			return;
+		}
 		if (AIoACraftingStation* Station = StationInReach())
 		{
 			// With raw hides in the bag, E at the tannery puts them in to cure; otherwise E opens it like any station.
@@ -1525,6 +1533,111 @@ void UIoAInventoryComponent::Server_MoveBagSlot_Implementation(int32 From, int32
 		Items.Add(Moved);
 	}
 	OnRep_Items();
+}
+
+bool UIoAInventoryComponent::CanDropItems() const
+{
+	const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	return !Vitals || !Vitals->IsDead();
+}
+
+void UIoAInventoryComponent::RequestDropBagSlot(int32 Index, int32 Count)
+{
+	if (Items.IsValidIndex(Index) && Items[Index].Item)
+	{
+		Server_DropBagSlot(Index, Items[Index].Item, Count > 0 ? Count : Items[Index].Count);
+	}
+}
+
+void UIoAInventoryComponent::Server_DropBagSlot_Implementation(int32 Index, UIoAItemData* Item, int32 Count)
+{
+	if (!Items.IsValidIndex(Index) || !Item || Items[Index].Item != Item || Count <= 0 || !CanDropItems())
+	{
+		return;
+	}
+	const int32 Thrown = FMath::Min(Count, Items[Index].Count);
+	if (!AIoADroppedItem::Throw(GetOwner(), Item, Thrown))
+	{
+		return;
+	}
+	Items[Index].Count -= Thrown;
+	if (Items[Index].Count <= 0)
+	{
+		Items.RemoveAt(Index);
+	}
+	OnRep_Items();
+}
+
+void UIoAInventoryComponent::RequestDropEquipped(EIoAEquipSlot Slot)
+{
+	if (GetEquipped(Slot))
+	{
+		Server_DropEquipped(Slot);
+	}
+}
+
+void UIoAInventoryComponent::Server_DropEquipped_Implementation(EIoAEquipSlot Slot)
+{
+	UIoAItemData* Item = GetEquipped(Slot);
+	if (Item && CanDropItems() && AIoADroppedItem::Throw(GetOwner(), Item, 1))
+	{
+		Equipped[static_cast<int32>(Slot)] = nullptr;
+		OnRep_Equipped();
+	}
+}
+
+AIoADroppedItem* UIoAInventoryComponent::DropInReach() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoADroppedItem* Best = nullptr;
+	float BestDistance = InteractRange;
+	for (TActorIterator<AIoADroppedItem> It(GetWorld()); It; ++It)
+	{
+		const FVector To = It->GetActorLocation() - Here;
+		const float Distance = To.Size2D();
+		if (It->GetItem() && Distance < BestDistance && FMath::Abs(To.Z) < 180.f
+			&& (Distance < 90.f || FVector::DotProduct(Facing, To.GetSafeNormal2D()) > 0.4f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+void UIoAInventoryComponent::Server_PickUpDrop_Implementation(AIoADroppedItem* Drop)
+{
+	if (!Drop || !Drop->GetItem() || !CanDropItems()
+		|| FVector::Dist(Drop->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 200.f)
+	{
+		return;
+	}
+	const int32 Added = AddItem(Drop->GetItem(), Drop->GetCount());
+	if (Added > 0)
+	{
+		Drop->Take(Added);
+	}
+	else
+	{
+		Client_Notice(FText::FromString(TEXT("Mochila cheia")));
+	}
+}
+
+void UIoAInventoryComponent::OnDropPressed()
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (PC && InventoryScreen && InventoryScreen->IsOpen())
+	{
+		const bool bAll = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+		RequestDropBagSlot(InventoryScreen->GetBagSlotUnderMouse(), bAll ? 0 : 1);
+	}
 }
 
 void UIoAInventoryComponent::Server_Equip_Implementation(UIoAItemData* Item)
@@ -2730,6 +2843,10 @@ void UIoAInventoryComponent::ApplyDrawState()
 		NockedArrow->SetStaticMesh(ArrowLook);
 		NockedArrow->SetVisibility(false);
 	}
+	if (!bDrawingBow)
+	{
+		UpdateBowString(false, FVector::ZeroVector);
+	}
 }
 
 void UIoAInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -2827,6 +2944,7 @@ void UIoAInventoryComponent::UpdateNockedArrow()
 	NockedArrow->SetVisibility(bShow);
 	if (!bShow)
 	{
+		UpdateBowString(false, FVector::ZeroVector);
 		return;
 	}
 	auto Fist = [Body](const TCHAR* A, const TCHAR* B)
@@ -2845,8 +2963,74 @@ void UIoAInventoryComponent::UpdateNockedArrow()
 		const FVector FromChest = StringHand - Body->GetSocketLocation(TEXT("spine_05"));
 		StringHand += FVector::VectorPlaneProject(FromChest, Draw).GetSafeNormal() * BodyType->NockAwayFromChest;
 	}
+	UpdateBowString(true, StringHand);
 	const FVector Along = (BowHand - StringHand).GetSafeNormal();
 	// The mesh's origin is the head: it sits ahead of the bow by what the shaft is longer than the draw.
 	const float Length = NockedArrow->GetStaticMesh() ? NockedArrow->GetStaticMesh()->GetBoundingBox().GetSize().X : 75.f;
 	NockedArrow->SetWorldLocationAndRotation(StringHand + Along * (Length - 3.f), Along.Rotation());
+}
+
+void UIoAInventoryComponent::UpdateBowString(bool bPulled, const FVector& Hand)
+{
+	const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	bPulled = bPulled && HeldComponent && Bow && Bow->StringlessMesh && Bow->StringMesh;
+	if (!bPulled)
+	{
+		if (StringUpper && StringUpper->IsVisible())
+		{
+			StringUpper->SetVisibility(false);
+			StringLower->SetVisibility(false);
+			StringTouch->SetVisibility(false);
+			HeldComponent->SetRelativeScale3D(FVector::OneVector);
+			HeldComponent->SetStaticMesh(Bow ? Bow->HeldMesh.Get() : nullptr);
+		}
+		return;
+	}
+	if (!StringUpper)
+	{
+		auto MakeHalf = [this](const TCHAR* Name)
+		{
+			UStaticMeshComponent* Half = NewObject<UStaticMeshComponent>(GetOwner(), Name);
+			Half->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Half->SetupAttachment(GetOwner()->GetRootComponent());
+			Half->SetVisibility(false);
+			Half->RegisterComponent();
+			return Half;
+		};
+		StringUpper = MakeHalf(TEXT("BowStringUpper"));
+		StringLower = MakeHalf(TEXT("BowStringLower"));
+		StringTouch = MakeHalf(TEXT("BowStringTouch"));
+	}
+	HeldComponent->SetStaticMesh(Bow->StringlessMesh);
+
+	// The limbs bend with the pull: the bow gets deeper and shorter, and the string's ends go with them.
+	HeldComponent->SetRelativeScale3D(FVector::OneVector);
+	const FVector Middle = HeldComponent->GetComponentTransform().TransformPosition((Bow->StringTop + Bow->StringBottom) * 0.5f);
+	const float Pull = FMath::Clamp(FVector::Dist(Hand, Middle) / 50.f, 0.f, 1.f) * Bow->LimbFlex;
+	HeldComponent->SetRelativeScale3D(FVector(1.f + Pull, 1.f, 1.f - Pull * 0.25f));
+
+	const FTransform& Space = HeldComponent->GetComponentTransform();
+	auto Stretch = [Bow](UStaticMeshComponent* Half, const FVector& End, const FVector& To)
+	{
+		const FVector Line = To - End;
+		Half->SetStaticMesh(Bow->StringMesh);
+		Half->SetWorldLocationAndRotation(End, Line.Rotation());
+		Half->SetWorldScale3D(FVector(Line.Size() / 100.f, 1.f, 1.f));
+		Half->SetVisibility(true);
+	};
+	Stretch(StringUpper, Space.TransformPosition(Bow->StringTop), Hand);
+
+	const FVector Bottom = Space.TransformPosition(Bow->StringBottom);
+	const USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName);
+	const bool bRound = Body && BodyType && BodyType->StringRoundChest > 0.f;
+	FVector Touch = Hand;
+	if (bRound)
+	{
+		const FVector Down = (Bottom - Hand).GetSafeNormal();
+		Touch = Hand + Down * BodyType->StringTouchesAt;
+		Touch += FVector::VectorPlaneProject(Touch - Body->GetSocketLocation(TEXT("spine_05")), Down).GetSafeNormal() * BodyType->StringRoundChest;
+		Stretch(StringTouch, Touch, Hand);
+	}
+	StringTouch->SetVisibility(bRound);
+	Stretch(StringLower, Bottom, Touch);
 }

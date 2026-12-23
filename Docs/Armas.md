@@ -59,6 +59,9 @@ Ainda **não** testado: segundo jogador (o código replica: estado de puxar, voo
     trás, na altura do quadril**, ponta da frente 20° para cima e 12° para fora. Medido correndo: folga mínima de
     12 cm até as pernas (antes atravessava a coxa);
   - **mirando** (`UseHoldOffset`): de pé apontando para a frente; troca ao puxar e volta 0,6 s depois do tiro.
+- **Corda que dobra**: enquanto a flecha está encaixada, o arco troca para `SM_Arco_SemCorda` e a corda vira pedaços de
+  `SM_Corda_Arco` esticados das pontas do arco até a mão. As pontas do arco dobram um pouco (`LimbFlex`). A metade de baixo
+  contorna o peito (`StringRoundChest` e `StringTouchesAt` em cada `DA_Body_*`). Ao soltar, volta o `SM_Arco` normal.
 - Uma **flecha encaixada** (`NockedArrow`) aparece quando a corda passa de 55% da puxada: o encaixe fica na corda,
   entre o indicador e o médio da mão direita, e a haste **apoiada em cima do punho** do arco, `ArrowRestHeight`
   (2,5 cm) acima da junta do indicador (o "em cima" do punho vai do mindinho para o indicador), não atravessando a mão.
@@ -67,7 +70,6 @@ Ainda **não** testado: segundo jogador (o código replica: estado de puxar, voo
 
 ## Falta
 
-- A corda do arco não se curva ao puxar (o arco é uma malha estática).
 - Testado com dois jogadores em 22/12/2026. Corrigido: ao soltar a corda cedo, o outro jogador continuava vendo a
   pose de arco puxado; agora cada máquina encerra a pose (`HeldDraw` em `ApplyDrawState`).
 - Próximo passo (usuário): roupa de couro.

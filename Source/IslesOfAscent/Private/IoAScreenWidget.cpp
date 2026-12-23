@@ -136,6 +136,27 @@ void UIoAScreenWidget::SetScreenFrame(UWidget* Frame, bool bFillScreen)
 	AnimatedFrame = Frame;
 }
 
+bool UIoAScreenWidget::NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
+{
+	const UIoAItemDragOp* Op = Cast<UIoAItemDragOp>(InOperation);
+	UIoAInventoryComponent* Inv = Inventory.Get();
+	const bool bOutside = AnimatedFrame && !AnimatedFrame->GetCachedGeometry().IsUnderLocation(InDragDropEvent.GetScreenSpacePosition());
+	if (!Op || !Inv || !bOutside || (Op->Source != EIoASlotSource::Bag && Op->Source != EIoASlotSource::Equip))
+	{
+		return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
+	}
+	if (Op->Source == EIoASlotSource::Bag)
+	{
+		Inv->RequestDropBagSlot(Op->Index);
+	}
+	else
+	{
+		Inv->RequestDropEquipped(Op->EquipSlot);
+	}
+	RequestRefresh();
+	return true;
+}
+
 UIoAItemSlotWidget* UIoAScreenWidget::MakeSlot(float Width, float Height)
 {
 	UIoAItemSlotWidget* Cell = CreateWidget<UIoAItemSlotWidget>(this, UIoAItemSlotWidget::StaticClass());

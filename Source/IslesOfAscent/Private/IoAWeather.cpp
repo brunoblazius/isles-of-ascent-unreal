@@ -22,7 +22,7 @@ namespace
 {
 	const FName CoverageParam(TEXT("Cloud_GlobalCoverage"));
 	const FName StormParam(TEXT("StormClouds"));
-	constexpr float CellSize = 150.f;
+	constexpr float RainCellSize = 150.f;
 
 	FCollisionObjectQueryParams SolidObjects()
 	{
@@ -404,7 +404,7 @@ void AIoAWeather::Tick(float DeltaSeconds)
 
 float AIoAWeather::FloorAt(const FVector& Point, const FVector& Camera)
 {
-	const FIntPoint Key(FMath::FloorToInt(Point.X / CellSize), FMath::FloorToInt(Point.Y / CellSize));
+	const FIntPoint Key(FMath::FloorToInt(Point.X / RainCellSize), FMath::FloorToInt(Point.Y / RainCellSize));
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FCell* Cell = Floors.Find(Key);
 	if (Cell && Now - Cell->Time < 6.f)
@@ -417,7 +417,7 @@ float AIoAWeather::FloorAt(const FVector& Point, const FVector& Camera)
 		return Cell ? Cell->Z : Camera.Z - 250.f;
 	}
 	++TracesThisFrame;
-	const FVector Center((Key.X + 0.5f) * CellSize, (Key.Y + 0.5f) * CellSize, 0.f);
+	const FVector Center((Key.X + 0.5f) * RainCellSize, (Key.Y + 0.5f) * RainCellSize, 0.f);
 	const FVector Start(Center.X, Center.Y, Camera.Z + DropHeight + 300.f);
 	const FVector End(Center.X, Center.Y, Camera.Z - 5000.f);
 	FHitResult Hit;
@@ -500,7 +500,7 @@ void AIoAWeather::UpdateDrops(float DeltaSeconds, const FVector& Camera)
 		const float Limit = FMath::Square(DropRadius * 2.f);
 		for (auto It = Floors.CreateIterator(); It; ++It)
 		{
-			const FVector2D C((It.Key().X + 0.5f) * CellSize, (It.Key().Y + 0.5f) * CellSize);
+			const FVector2D C((It.Key().X + 0.5f) * RainCellSize, (It.Key().Y + 0.5f) * RainCellSize);
 			if (FVector2D::DistSquared(C, FVector2D(Camera)) > Limit)
 			{
 				It.RemoveCurrent();

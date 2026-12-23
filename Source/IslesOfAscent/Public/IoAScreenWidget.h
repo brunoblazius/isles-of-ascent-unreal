@@ -70,6 +70,9 @@ protected:
 	/** Seconds since the screen last opened (for small per-screen animations). */
 	float GetOpenTime() const { return OpenTime; }
 
+	/** A stack let go outside the panel is thrown on the ground (from the bag or worn). */
+	virtual bool NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
+
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	TWeakObjectPtr<UIoAInventoryComponent> Inventory;

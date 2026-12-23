@@ -24,6 +24,18 @@ Fogueira —, Baú/porão do barco, Árvore de Evolução e Construção) usam a
 - Clique: usa (comer, beber, posicionar, vestir). Clique direito: vestir ou tirar. Arrastar: reorganiza a mochila,
   veste ao soltar no encaixe certo, tira ao soltar o que está vestido na mochila.
 
+### Jogar itens no chão
+
+- **Q** com o mouse sobre um item da mochila joga **1**; **Shift+Q** joga a **pilha toda**.
+- **Arrastar para fora do painel** joga a pilha (ou a peça equipada).
+- Ferramentas e armas ficam no chão como elas mesmas; o resto vira uma **trouxa** de pano (`SM_Trouxa`). Pilhas iguais a
+  menos de 1 m se juntam enquanto couberem no limite de empilhamento.
+- **E** pega de volta, só o que couber; o resto fica no chão. Qualquer jogador pode pegar.
+- No mar o item boia, e dentro de um barco ele vai junto. Nada some com o tempo, e tudo é salvo com o mundo
+  (`Drops` em `IoASaveGame`; saves antigos abrem sem itens no chão).
+- Código: `IoADroppedItem`, `Server_DropBagSlot`, `Server_DropEquipped`, `Server_PickUpDrop`. Modelos gerados por
+  `blender/scripts/itens_trouxa_corda.py`.
+
 ## Bancadas (E) e fabricação manual (B)
 
 Três colunas: receitas (com abas Todas / Ferramentas / Roupas / Materiais e rolagem), a receita escolhida

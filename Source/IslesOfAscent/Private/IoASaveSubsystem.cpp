@@ -5,6 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "IoABuildPiece.h"
 #include "IoAChest.h"
+#include "IoADroppedItem.h"
 #include "IoAHarvestManager.h"
 #include "IoAInventoryComponent.h"
 #include "IoAProfileSave.h"
@@ -92,6 +93,10 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 					Tannery->SetTimers(Saved.Timers);
 				}
 			}
+		}
+		for (const FIoASavedDrop& Drop : Loaded->Drops)
+		{
+			AIoADroppedItem::Place(&InWorld, Cast<UIoAItemData>(Drop.Stack.Item.TryLoad()), Drop.Stack.Count, Drop.Transform);
 		}
 	}
 
@@ -193,6 +198,13 @@ void UIoASaveSubsystem::SaveNow()
 			{
 				Saved.Timers = Tannery->GetTimers();
 			}
+		}
+	}
+	for (TActorIterator<AIoADroppedItem> It(World); It; ++It)
+	{
+		if (It->GetItem())
+		{
+			Save->Drops.Add({{FSoftObjectPath(It->GetItem()), It->GetCount()}, It->GetActorTransform()});
 		}
 	}
 	if (const AIoAHarvestManager* Manager = AIoAHarvestManager::Get(World))

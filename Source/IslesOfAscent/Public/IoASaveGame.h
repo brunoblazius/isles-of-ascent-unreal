@@ -92,6 +92,19 @@ struct FIoASavedPiece
 	TArray<float> Timers;
 };
 
+/** A stack lying on the ground. */
+USTRUCT()
+struct FIoASavedDrop
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FIoASavedStack Stack;
+
+	UPROPERTY()
+	FTransform Transform;
+};
+
 /** A used-up scattered instance and how long until it grows back. */
 USTRUCT()
 struct FIoASavedHarvest
@@ -126,4 +139,8 @@ public:
 
 	UPROPERTY()
 	TArray<FIoASavedHarvest> Harvested;
+
+	/** Older saves simply have none. */
+	UPROPERTY()
+	TArray<FIoASavedDrop> Drops;
 };
