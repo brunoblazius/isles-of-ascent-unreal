@@ -68,7 +68,8 @@ Ainda **não** testado: segundo jogador (o código replica: estado de puxar, voo
 ## Falta
 
 - A corda do arco não se curva ao puxar (o arco é uma malha estática).
-- Testar com dois jogadores.
+- Testado com dois jogadores em 22/12/2026. Corrigido: ao soltar a corda cedo, o outro jogador continuava vendo a
+  pose de arco puxado; agora cada máquina encerra a pose (`HeldDraw` em `ApplyDrawState`).
 - Próximo passo (usuário): roupa de couro.
 
 ## Código

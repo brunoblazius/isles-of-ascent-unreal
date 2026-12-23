@@ -19,7 +19,7 @@
 | Ator no mapa | `IoAWeather` em `L_Island01_Blockout` (um por mapa, como o `IoAHarvestManager`) |
 | Aviso no HUD | `IoAHudWidget.cpp` (`WeatherText`) |
 | Gota | malha `/Engine/BasicShapes/Plane`, material `/Game/IoA/VFX/Chuva/M_Chuva_Gota` (translúcido, sem luz) e instância `MI_Chuva_Gota` (`Cor`, `Opacidade`) |
-| Som | `/Game/IoA/Audio/S_Chuva_Loop` (loop de 11,5 s), gerado por script: ruído rosa filtrado + pingos. Fonte em `SourceArt/Audio/S_Chuva_Loop.wav` |
+| Som | `/Game/IoA/Audio/S_Chuva_Loop` (loop de 20 s, sem compressão/PCM), gerado por script: ruído rosa filtrado, grave de fundo e gotas feitas de rajadas curtas de ruído (sem tons, que soavam como um chiado agudo). Fonte em `SourceArt/Audio/S_Chuva_Loop.wav` |
 
 ## Ajustes (no ator `IoAWeather`)
 - Ciclo: `ClearDuration`, `RainDuration`, `FadeTime`.

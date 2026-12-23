@@ -15,6 +15,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "IoARainCollector.h"
+#include "IoATannery.h"
+#include "IoAStorageComponent.h"
+#include "IoACraftingStation.h"
 
 bool UIoASaveSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -70,6 +73,23 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 				if (AIoARainCollector* Collector = Cast<AIoARainCollector>(Piece))
 				{
 					Collector->SetWater(Saved.Amount);
+				}
+				// A station's output store reuses the chest fields (older saves simply have none).
+				if (AIoACraftingStation* Station = Cast<AIoACraftingStation>(Piece); Station && Station->Storage)
+				{
+					TArray<FIoAItemStack> Output;
+					for (const FIoASavedStack& Stack : Saved.Items)
+					{
+						if (UIoAItemData* Item = Cast<UIoAItemData>(Stack.Item.TryLoad()))
+						{
+							Output.Add({Item, Stack.Count});
+						}
+					}
+					Station->Storage->SetItems(Output);
+				}
+				if (AIoATannery* Tannery = Cast<AIoATannery>(Piece))
+				{
+					Tannery->SetTimers(Saved.Timers);
 				}
 			}
 		}
@@ -161,6 +181,17 @@ void UIoASaveSubsystem::SaveNow()
 			if (const AIoARainCollector* Collector = Cast<AIoARainCollector>(*It))
 			{
 				Saved.Amount = Collector->GetWater();
+			}
+			if (const AIoACraftingStation* Station = Cast<AIoACraftingStation>(*It); Station && Station->Storage)
+			{
+				for (const FIoAItemStack& Stack : Station->Storage->GetItems())
+				{
+					Saved.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
+				}
+			}
+			if (const AIoATannery* Tannery = Cast<AIoATannery>(*It))
+			{
+				Saved.Timers = Tannery->GetTimers();
 			}
 		}
 	}

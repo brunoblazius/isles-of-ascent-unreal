@@ -29,7 +29,7 @@ Para um barco novo: copiar um `DA_Boat_*`, ajustar os números, criar o placeabl
 ## Canoa (17/12/2026)
 - Receita no **Estaleiro**: 20 Madeira, 4 Tábua, 6 Corda. Nível II da árvore, 3 de conhecimento, depois da Jangada. Não é melhoria da jangada: é um barco à parte.
 - Perto da **proa**, E abre a carga (6 espaços); perto da **popa**, E embarca. O piloto vai **sentado** no banco de trás e rema.
-- Campos novos em `UIoABoatData`: `SeatHeight` (altura do banco, 0 = em pé), `RudderTilt` (inclinação do remo), `PaddleStroke` (balanço do remo ao remar). A pose sentada fica em `IoAHelmAnimInstance`.
+- Campos novos em `UIoABoatData`: `SeatHeight` (altura do banco, 0 = em pé), `RudderTilt` (inclinação do remo), `PaddleStroke` (balanço do remo ao remar). A pose sentada fica em `IoAHelmAnimInstance`. Coxas apoiadas no banco, joelhos acima dele, pés no piso e a mão livre na coxa; as medidas (`SeatedHip`, `SeatedLegs`, `HandOnThigh`...) ficam no topo do `.cpp`, e a mão se ajusta sozinha a cada corpo.
 - Modelo: `blender/Itens/Canoa.blend` (Meshy por texto, 12 mil faces, piso interno subido para o mar não aparecer dentro, 16 peças de colisão). O visual é um pouco diferente do da folha `REF_Barcos_Evolucao.png` (proa erguida com corda).
 
 ## Ordem sugerida de trabalho

@@ -79,13 +79,17 @@ struct FIoASavedPiece
 	UPROPERTY()
 	FTransform Transform;
 
-	/** Contents, for chests. */
+	/** Contents, for chests and for a crafting station's output store. */
 	UPROPERTY()
 	TArray<FIoASavedStack> Items;
 
 	/** Stored amount of a piece that keeps one (water in a rain collector). */
 	UPROPERTY()
 	int32 Amount = 0;
+
+	/** Seconds left on each running clock of a piece (hides curing in a tannery). */
+	UPROPERTY()
+	TArray<float> Timers;
 };
 
 /** A used-up scattered instance and how long until it grows back. */

@@ -31,26 +31,19 @@ namespace
 
 void UIoABuildMenuWidget::BuildTree()
 {
-	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
-	WidgetTree->RootWidget = Root;
+	UVerticalBox* Screen = nullptr;
+	UWidget* Frame = IoAUI::MakeFrame(WidgetTree, FText::FromString(TEXT("Construção")), TEXT("Ferramentas"), FText::FromString(TEXT("Botão direito")), Screen);
+	SetScreenFrame(Frame);
 
-	UVerticalBox* Screen = WidgetTree->ConstructWidget<UVerticalBox>();
-	UCanvasPanelSlot* ScreenSlot = Root->AddChildToCanvas(Screen);
-	ScreenSlot->SetAnchors(FAnchors(0.5f, 0.5f));
-	ScreenSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-	ScreenSlot->SetAutoSize(true);
-
-	Screen->AddChildToVerticalBox(IoAUI::MakeHeader(WidgetTree, FText::FromString(TEXT("Construção")), FText::FromString(TEXT("Botão direito"))));
-	UBorder* TabPanel = IoAUI::MakePanel(WidgetTree, FMargin(16.f, 8.f));
-	Screen->AddChildToVerticalBox(TabPanel)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 	Tabs = WidgetTree->ConstructWidget<UHorizontalBox>();
-	TabPanel->SetContent(Tabs);
-	UBorder* Panel = IoAUI::MakePanel(WidgetTree, FMargin(18.f));
-	Screen->AddChildToVerticalBox(Panel)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+	Screen->AddChildToVerticalBox(Tabs);
+	Screen->AddChildToVerticalBox(IoAUI::MakeDivider(WidgetTree, false, 0.35f))->SetPadding(FMargin(0.f, 0.f, 0.f, 16.f));
+	UVerticalBox* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
+	Screen->AddChildToVerticalBox(Panel);
 	// The cards scroll (mouse wheel) once there are more than fit on screen.
 	USizeBox* Limit = WidgetTree->ConstructWidget<USizeBox>();
 	Limit->SetMaxDesiredHeight(MaxListHeight);
-	Panel->SetContent(Limit);
+	Panel->AddChildToVerticalBox(Limit);
 	UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
 	Limit->AddChild(Scroll);
 	Cards = WidgetTree->ConstructWidget<UUniformGridPanel>();
@@ -146,8 +139,7 @@ void UIoABuildMenuWidget::Refresh()
 		{
 			continue;
 		}
-		UButton* Button = IoAUI::MakeButton(WidgetTree, KitTab.Kit == Tab);
-		Button->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(KitTab.Label), 17, true));
+		UButton* Button = IoAUI::MakeTab(WidgetTree, FText::FromString(KitTab.Label), KitTab.Kit == Tab);
 		const EIoABuildKit Kit = KitTab.Kit;
 		OnClick(Button, [this, Kit] { Tab = Kit; RequestRefresh(); });
 		UHorizontalBoxSlot* TabSlot = Tabs->AddChildToHorizontalBox(Button);

@@ -6,6 +6,7 @@
 
 class UButton;
 class UIoAInventoryComponent;
+class UIoAItemSlotWidget;
 
 /** Click target for buttons built in code: runs whatever lambda the screen gave it. */
 UCLASS()
@@ -35,6 +36,9 @@ public:
 	bool IsOpen() const { return bOpen; }
 	virtual void SetOpen(bool bInOpen);
 
+	/** ESC while the screen is open: true when the screen used it (closing a popup), so the screen stays open. */
+	virtual bool HandleEscape() { return false; }
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
@@ -54,10 +58,30 @@ protected:
 	/** Rebuilds on the next tick, so a button can trigger it from its own click handler. */
 	void RequestRefresh() { bRefreshPending = true; }
 
+	/**
+	 * Makes Frame the screen's root: centred over a darkened, blurred view of the game, scaled down to fit
+	 * small resolutions (never up), and faded/scaled in when the screen opens.
+	 */
+	void SetScreenFrame(UWidget* Frame, bool bFillScreen = false);
+
+	/** A new item cell owned by this screen (see UIoAItemSlotWidget). Height <= 0 = square. */
+	UIoAItemSlotWidget* MakeSlot(float Width, float Height = 0.f);
+
+	/** Seconds since the screen last opened (for small per-screen animations). */
+	float GetOpenTime() const { return OpenTime; }
+
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	TWeakObjectPtr<UIoAInventoryComponent> Inventory;
 	bool bOpen = false;
+	float OpenTime = 0.f;
+
+	/** What SetScreenFrame animates. */
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> AnimatedFrame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UBackgroundBlur> Blur;
 	bool bRefreshPending = false;
 
 	UPROPERTY(Transient)

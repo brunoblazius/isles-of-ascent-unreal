@@ -121,8 +121,40 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool RequestUseTool();
 
+	/** Crafts Recipe Count times. At a station (Station set) the results go to that station's output store; by hand, to the bag. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void RequestCraft(UIoARecipeData* Recipe);
+	void RequestCraft(UIoARecipeData* Recipe, int32 Count = 1, class AIoACraftingStation* Station = nullptr);
+
+	/**
+	 * Whether Recipe can be crafted Count times now (at Station, or by hand when it is null), and if not, why.
+	 * The same test the server runs: nothing is used up unless all of it passes.
+	 */
+	bool CanCraftAt(const UIoARecipeData* Recipe, int32 Count, const class AIoACraftingStation* Station, FText* WhyNot = nullptr) const;
+
+	/** Most times Recipe can be crafted from the bag's ingredients (ignores room for the result). */
+	int32 MaxCraftable(const UIoARecipeData* Recipe) const;
+
+	/** Moves up to Count of Item from a station's output store into the bag (what does not fit stays there). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestStationTake(class AIoACraftingStation* Station, UIoAItemData* Item, int32 Count);
+
+	/** Moves everything that fits from a station's output store into the bag. */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestStationTakeAll(class AIoACraftingStation* Station);
+
+	/** Moves the bag stack at From to slot To (swapping with what is there; past the end = last). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestMoveBagSlot(int32 From, int32 To);
+
+	/** Puts the bag's raw hides in a tannery to cure (as many as it has room for). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void RequestTannerHides(class AIoATannery* Tannery);
+
+	/** Free bag slots. */
+	int32 FreeSlots() const { return FMath::Max(0, MaxSlots - Items.Num()); }
+
+	/** How many of Item still fit in the bag. */
+	int32 GetSpaceFor(const UIoAItemData* Item) const { return Item ? SpaceFor(Item) : 0; }
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void RequestEquip(UIoAItemData* Item);
@@ -283,6 +315,9 @@ public:
 
 	/** Empty containers in the bag that a rain collector can fill. */
 	int32 CountFillable() const;
+
+	/** E at this tannery has hides to put in: raw hides in the bag and room for them. */
+	bool CanUseTannery(const class AIoATannery* Tannery) const;
 
 	/** Drinks one of Item (a drink in the bag). */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
@@ -503,7 +538,19 @@ private:
 	void AutoAssignHotbar(UIoAItemData* Item);
 
 	UFUNCTION(Server, Reliable)
-	void Server_Craft(UIoARecipeData* Recipe);
+	void Server_Craft(UIoARecipeData* Recipe, int32 Count, class AIoACraftingStation* Station);
+
+	UFUNCTION(Server, Reliable)
+	void Server_StationTake(class AIoACraftingStation* Station, UIoAItemData* Item, int32 Count);
+
+	UFUNCTION(Server, Reliable)
+	void Server_StationTakeAll(class AIoACraftingStation* Station);
+
+	UFUNCTION(Server, Reliable)
+	void Server_MoveBagSlot(int32 From, int32 To);
+
+	/** Station within reach of this player for taking from it or crafting into it. */
+	bool IsStationInReach(const class AIoACraftingStation* Station) const;
 
 	UFUNCTION(Server, Reliable)
 	void Server_Equip(UIoAItemData* Item);
@@ -548,6 +595,8 @@ private:
 
 	void OnEscapePressed();
 
+	void OnTechTreeClosePressed();
+
 	void OpenChest(class AIoAChest* Chest);
 
 	UFUNCTION(Server, Reliable)
@@ -555,6 +604,10 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_FillFromCollector(class AIoARainCollector* Collector);
+
+	/** Puts the bag's raw hides in the tannery to cure. */
+	UFUNCTION(Server, Reliable)
+	void Server_UseTannery(class AIoATannery* Tannery);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Drink(UIoAItemData* Item);
@@ -650,6 +703,17 @@ private:
 
 	/** Attaches HeldComponent to the right hand and offset for Tool: the swing grip while bUsing, else the carry grip. */
 	void ApplyGrip(const UIoAItemData* Tool, bool bUsing);
+
+	/** Every machine, each frame: keeps a two-handed tool in both fists (FIoABodyGrip::bFollowLeftHand). */
+	void FollowLeftHand(float DeltaTime);
+
+	/** HeldComponent follows both hands; its offset before the correction, and the correction (hand bone space). */
+	bool bFollowLeftHand = false;
+	FTransform FollowBase;
+	float FollowWeight = 0.f;
+
+	/** The draw animation being held (it loops until the string is let go). */
+	TWeakObjectPtr<UAnimMontage> HeldDraw;
 
 	/** Server: no tool swing starts before this time (combo recovery, being hit). */
 	float SwingReadyTime = -1000.f;

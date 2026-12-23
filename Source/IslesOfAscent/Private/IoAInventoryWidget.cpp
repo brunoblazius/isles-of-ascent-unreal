@@ -23,6 +23,7 @@
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
 #include "IoAUIStyle.h"
+#include "IoAItemSlotWidget.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Styling/CoreStyle.h"
@@ -30,75 +31,51 @@
 namespace
 {
 	constexpr int32 BagColumns = 4;
-	constexpr float BagCell = 76.f;
-	constexpr float SlotCell = 96.f;
-
-	USizeBox* Sized(UWidgetTree* Tree, UWidget* Content, float Width, float Height)
-	{
-		USizeBox* Box = Tree->ConstructWidget<USizeBox>();
-		Box->SetWidthOverride(Width);
-		Box->SetHeightOverride(Height);
-		Box->AddChild(Content);
-		return Box;
-	}
+	constexpr float BagCell = 112.f;
+	constexpr float SlotCell = 128.f;
 }
 
 void UIoAInventoryWidget::BuildTree()
 {
-	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
-	WidgetTree->RootWidget = Root;
+	UVerticalBox* Body = nullptr;
+	UWidget* Frame = IoAUI::MakeFrame(WidgetTree, FText::FromString(TEXT("Inventário")), TEXT("Folha"), FText::FromString(TEXT("TAB")), Body);
+	SetScreenFrame(IoAUI::Sized(WidgetTree, Frame, 1480.f, 0.f));
 
-	UVerticalBox* Screen = WidgetTree->ConstructWidget<UVerticalBox>();
-	UCanvasPanelSlot* ScreenSlot = Root->AddChildToCanvas(Sized(WidgetTree, Screen, 900.f, 640.f));
-	ScreenSlot->SetAnchors(FAnchors(0.5f, 0.5f));
-	ScreenSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-	ScreenSlot->SetAutoSize(true);
-
-	Screen->AddChildToVerticalBox(IoAUI::MakeHeader(WidgetTree, FText::FromString(TEXT("Inventário")), FText::FromString(TEXT("TAB"))));
-
-	UHorizontalBox* Body = WidgetTree->ConstructWidget<UHorizontalBox>();
-	UVerticalBoxSlot* BodySlot = Screen->AddChildToVerticalBox(Body);
-	BodySlot->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
-	BodySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Body->AddChildToVerticalBox(Columns);
 
 	// Backpack
-	UBorder* BagPanel = IoAUI::MakePanel(WidgetTree, FMargin(22.f, 18.f));
-	UHorizontalBoxSlot* BagSlot = Body->AddChildToHorizontalBox(BagPanel);
-	BagSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
 	UVerticalBox* BagBox = WidgetTree->ConstructWidget<UVerticalBox>();
-	BagPanel->SetContent(BagBox);
-	BagBox->AddChildToVerticalBox(IoAUI::MakeSectionTitle(WidgetTree, TEXT("Mochila"), FText::FromString(TEXT("Mochila"))));
+	Columns->AddChildToHorizontalBox(BagBox)->SetPadding(FMargin(0.f, 0.f, 34.f, 0.f));
+	UTextBlock* BagCount = nullptr;
+	BagBox->AddChildToVerticalBox(IoAUI::MakeSectionHeader(WidgetTree, TEXT("Mochila"), FText::FromString(TEXT("Mochila")), &BagCount));
+	BagCaption = BagCount;
 	BagGrid = WidgetTree->ConstructWidget<UUniformGridPanel>();
-	BagGrid->SetSlotPadding(FMargin(4.f));
+	BagGrid->SetSlotPadding(FMargin(7.f));
 	BagBox->AddChildToVerticalBox(BagGrid)->SetHorizontalAlignment(HAlign_Center);
-	BagCaption = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 15, false, IoAUI::TextDim);
-	UVerticalBoxSlot* CaptionSlot = BagBox->AddChildToVerticalBox(BagCaption);
-	CaptionSlot->SetHorizontalAlignment(HAlign_Center);
-	CaptionSlot->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
 
-	// Equipment
-	UBorder* GearPanel = IoAUI::MakePanel(WidgetTree, FMargin(22.f, 18.f));
-	UHorizontalBoxSlot* GearSlot = Body->AddChildToHorizontalBox(GearPanel);
-	GearSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
-	GearSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UHorizontalBoxSlot* DividerSlot = Columns->AddChildToHorizontalBox(IoAUI::MakeDivider(WidgetTree, true, 0.4f));
+	DividerSlot->SetPadding(FMargin(0.f, 0.f, 34.f, 0.f));
+
+	// Equipment around the character
 	UVerticalBox* GearBox = WidgetTree->ConstructWidget<UVerticalBox>();
-	GearPanel->SetContent(GearBox);
-	GearBox->AddChildToVerticalBox(IoAUI::MakeSectionTitle(WidgetTree, TEXT("Equipamento"), FText::FromString(TEXT("Equipamento"))));
-
+	Columns->AddChildToHorizontalBox(GearBox)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	GearBox->AddChildToVerticalBox(IoAUI::MakeSectionHeader(WidgetTree, TEXT("Equipamento"), FText::FromString(TEXT("Equipamento"))));
 	UHorizontalBox* GearRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	UVerticalBoxSlot* GearRowSlot = GearBox->AddChildToVerticalBox(GearRow);
 	GearRowSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	LeftSlots = WidgetTree->ConstructWidget<UVerticalBox>();
 	GearRow->AddChildToHorizontalBox(LeftSlots)->SetVerticalAlignment(VAlign_Center);
 	Preview = WidgetTree->ConstructWidget<UImage>();
-	UHorizontalBoxSlot* PreviewSlot = GearRow->AddChildToHorizontalBox(Sized(WidgetTree, Preview, 200.f, 420.f));
+	UHorizontalBoxSlot* PreviewSlot = GearRow->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, Preview, 290.f, 600.f));
 	PreviewSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	PreviewSlot->SetHorizontalAlignment(HAlign_Center);
 	PreviewSlot->SetVerticalAlignment(VAlign_Center);
 	RightSlots = WidgetTree->ConstructWidget<UVerticalBox>();
 	GearRow->AddChildToHorizontalBox(RightSlots)->SetVerticalAlignment(VAlign_Center);
 	HandSlot = WidgetTree->ConstructWidget<UVerticalBox>();
-	GearBox->AddChildToVerticalBox(HandSlot)->SetHorizontalAlignment(HAlign_Center);
+
+	Body->AddChildToVerticalBox(IoAUI::MakeFooter(WidgetTree, {FText::FromString(TEXT("Arrastar para mover")), FText::FromString(TEXT("Clique direito para equipar"))}));
 }
 
 void UIoAInventoryWidget::Refresh()
@@ -111,107 +88,129 @@ void UIoAInventoryWidget::Refresh()
 	Actions.Reset();
 	BagGrid->ClearChildren();
 	HoveredItem = nullptr;
-	LeftSlots->ClearChildren();
-	RightSlots->ClearChildren();
-	HandSlot->ClearChildren();
 
+	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
 	const TArray<FIoAItemStack>& Items = Inv->GetItems();
 	for (int32 Index = 0; Index < Inv->MaxSlots; ++Index)
 	{
-		UOverlay* Cell = WidgetTree->ConstructWidget<UOverlay>();
-		UWidget* CellWidget = nullptr;
-		if (Items.IsValidIndex(Index) && Items[Index].Item)
+		UIoAItemSlotWidget* Cell = MakeSlot(BagCell);
+		Cell->SetSource(EIoASlotSource::Bag, Index);
+		UIoAItemData* Item = Items.IsValidIndex(Index) ? Items[Index].Item.Get() : nullptr;
+		if (Item)
 		{
-			UIoAItemData* Item = Items[Index].Item;
-			UButton* Button = IoAUI::MakeButton(WidgetTree);
-			Button->SetContent(Cell);
-			const TCHAR* Hint = Item->IsFood() ? TEXT("{0}\n{1}\n(clique para comer)")
-				: Item->IsDrink() ? TEXT("{0}\n{1}\n(clique para beber)")
-				: Item->PlaceRecipe ? TEXT("{0}\n{1}\n(clique para posicionar)")
-				: !Item->IsWearable() ? TEXT("{0}\n{1}")
-				: Item->EquipSlot == EIoAEquipSlot::Hand ? TEXT("{0}\n{1}\n(clique para equipar, 1-7 para a barra)") : TEXT("{0}\n{1}\n(clique para vestir)");
-			Button->SetToolTipText(FText::Format(FText::FromString(Hint), IoAUI::ItemName(Item), Item->Description));
-			TWeakObjectPtr<UIoAItemData> HoverItem = Item;
-			OnHover(Button, [this, HoverItem] { HoveredItem = HoverItem; }, [this, HoverItem] { if (HoveredItem == HoverItem) HoveredItem = nullptr; });
-			if (Item->IsConsumable())
+			Cell->Hint = FText::FromString(Item->IsConsumable() ? TEXT("Clique: consumir")
+				: Item->PlaceRecipe ? TEXT("Clique: posicionar")
+				: Item->EquipSlot == EIoAEquipSlot::Hand ? TEXT("Clique ou clique direito: equipar · 1-7: barra rápida")
+				: Item->IsWearable() ? TEXT("Clique ou clique direito: vestir") : TEXT("Arraste para reorganizar"));
+			Cell->SetItem(Item, Items[Index].Count);
+			TWeakObjectPtr<UIoAItemData> WeakItem = Item;
+			TWeakObjectPtr<UIoAItemSlotWidget> WeakCell = Cell;
+			Cell->OnHoverChanged = [this, WeakItem, WeakCell]
 			{
-				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
-				TWeakObjectPtr<UIoAItemData> WeakItem = Item;
-				OnClick(Button, [WeakInv, WeakItem] { if (WeakInv.IsValid()) WeakInv->RequestDrink(WeakItem.Get()); });
-			}
-			else if (Item->PlaceRecipe)
-			{
-				// A station kit: close the bag and show it as a ghost to put down.
-				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
-				TWeakObjectPtr<UIoARecipeData> WeakRecipe = Item->PlaceRecipe;
-				OnClick(Button, [this, WeakInv, WeakRecipe]
+				if (WeakCell.IsValid() && WeakCell->IsHovered())
 				{
-					UIoABuildComponent* Build = WeakInv.IsValid() ? WeakInv->GetOwner()->FindComponentByClass<UIoABuildComponent>() : nullptr;
-					if (Build)
+					HoveredItem = WeakItem;
+				}
+				else if (HoveredItem == WeakItem)
+				{
+					HoveredItem = nullptr;
+				}
+			};
+			auto Use = [this, WeakInv, WeakItem]
+			{
+				UIoAItemData* Used = WeakItem.Get();
+				if (!WeakInv.IsValid() || !Used)
+				{
+					return;
+				}
+				if (Used->IsConsumable())
+				{
+					WeakInv->RequestDrink(Used);
+				}
+				else if (Used->PlaceRecipe)
+				{
+					// A station kit: close the bag and show it as a ghost to put down.
+					if (UIoABuildComponent* Build = WeakInv->GetOwner()->FindComponentByClass<UIoABuildComponent>())
 					{
 						WeakInv->ToggleScreen(this);
-						Build->Select(WeakRecipe.Get());
+						Build->Select(Used->PlaceRecipe);
 					}
-				});
-			}
-			else 			if (Item->IsWearable())
+				}
+				else if (Used->IsWearable())
+				{
+					WeakInv->RequestEquip(Used);
+				}
+			};
+			Cell->OnLeftClick = Use;
+			Cell->OnRightClick = [WeakInv, WeakItem, Use]
 			{
-				TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
-				TWeakObjectPtr<UIoAItemData> WeakItem = Item;
-				OnClick(Button, [WeakInv, WeakItem] { if (WeakInv.IsValid()) WeakInv->RequestEquip(WeakItem.Get()); });
-			}
-			UOverlaySlot* IconSlot = Cell->AddChildToOverlay(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Item), 54.f));
-			IconSlot->SetHorizontalAlignment(HAlign_Center);
-			IconSlot->SetVerticalAlignment(VAlign_Center);
-			if (Items[Index].Count > 1)
-			{
-				UOverlaySlot* CountSlot = Cell->AddChildToOverlay(IoAUI::MakeText(WidgetTree, FText::AsNumber(Items[Index].Count), 14, true));
-				CountSlot->SetHorizontalAlignment(HAlign_Right);
-				CountSlot->SetVerticalAlignment(VAlign_Bottom);
-			}
-			CellWidget = Button;
+				if (WeakItem.IsValid() && (WeakItem->IsWearable() || WeakItem->IsConsumable()))
+				{
+					Use();
+				}
+			};
 		}
 		else
 		{
-			UBorder* Empty = WidgetTree->ConstructWidget<UBorder>();
-			Empty->SetBrush(IoAUI::RoundedBrush(IoAUI::CellFill, IoAUI::GoldDim, 10.f, 1.2f));
-			CellWidget = Empty;
+			Cell->SetItem(nullptr, 0);
 		}
-		UUniformGridSlot* GridSlot = BagGrid->AddChildToUniformGrid(Sized(WidgetTree, CellWidget, BagCell, BagCell), Index / BagColumns, Index % BagColumns);
-		GridSlot->SetHorizontalAlignment(HAlign_Fill);
+		// Dropping here: reorder within the bag, or take off what was worn.
+		Cell->OnDropped = [this, WeakInv, Index](UIoAItemDragOp* Op)
+		{
+			if (!WeakInv.IsValid())
+			{
+				return;
+			}
+			if (Op->Source == EIoASlotSource::Bag)
+			{
+				WeakInv->RequestMoveBagSlot(Op->Index, Index);
+			}
+			else if (Op->Source == EIoASlotSource::Equip)
+			{
+				WeakInv->RequestUnequip(Op->EquipSlot);
+			}
+			RequestRefresh();
+		};
+		BagGrid->AddChildToUniformGrid(Cell, Index / BagColumns, Index % BagColumns);
 	}
-	BagCaption->SetText(Items.IsEmpty() ? FText::FromString(TEXT("Mochila vazia"))
-		: FText::Format(FText::FromString(TEXT("{0} / {1} espaços")), FText::AsNumber(Items.Num()), FText::AsNumber(Inv->MaxSlots)));
-	BagCaption->SetFont(FCoreStyle::GetDefaultFontStyle(Items.IsEmpty() ? "Italic" : "Regular", 15));
+	BagCaption->SetText(FText::Format(FText::FromString(TEXT("{0} / {1}")), FText::AsNumber(Items.Num()), FText::AsNumber(Inv->MaxSlots)));
+	BagCaption->SetColorAndOpacity(FSlateColor(Items.Num() >= Inv->MaxSlots ? IoAUI::Warning : IoAUI::TextDim));
 
-	auto AddSlot = [this, Inv](UVerticalBox* Column, EIoAEquipSlot EquipSlot)
+	FillEquipColumn(LeftSlots, {EIoAEquipSlot::Head, EIoAEquipSlot::Hands, EIoAEquipSlot::Legs});
+	FillEquipColumn(RightSlots, {EIoAEquipSlot::Torso, EIoAEquipSlot::Belt, EIoAEquipSlot::Feet, EIoAEquipSlot::Hand});
+}
+
+void UIoAInventoryWidget::FillEquipColumn(UVerticalBox* Column, const TArray<EIoAEquipSlot>& Slots)
+{
+	Column->ClearChildren();
+	UIoAInventoryComponent* Inv = Inventory.Get();
+	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
+	for (const EIoAEquipSlot EquipSlot : Slots)
 	{
 		UIoAItemData* Worn = Inv->GetEquipped(EquipSlot);
-		UButton* Button = IoAUI::MakeButton(WidgetTree, Worn != nullptr);
-		UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
-		Button->SetContent(Content);
-		UTexture2D* Icon = Worn ? IoAUI::ItemIcon(Worn) : IoAUI::Glyph(IoAUI::SlotGlyph(EquipSlot));
-		UVerticalBoxSlot* IconSlot = Content->AddChildToVerticalBox(IoAUI::MakeImage(WidgetTree, Icon, Worn ? 54.f : 40.f,
-			Worn ? FLinearColor::White : FLinearColor(1.f, 1.f, 1.f, 0.55f)));
-		IconSlot->SetHorizontalAlignment(HAlign_Center);
-		UVerticalBoxSlot* LabelSlot = Content->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, IoAUI::SlotName(EquipSlot), 13));
-		LabelSlot->SetHorizontalAlignment(HAlign_Center);
-		LabelSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+		UIoAItemSlotWidget* Cell = MakeSlot(SlotCell, SlotCell * 0.92f);
+		Cell->SetSource(EIoASlotSource::Equip, static_cast<int32>(EquipSlot), nullptr, EquipSlot);
+		Cell->SetPlaceholder(IoAUI::Glyph(IoAUI::SlotGlyph(EquipSlot)), IoAUI::SlotName(EquipSlot));
+		Cell->SetLabel(IoAUI::SlotName(EquipSlot));
+		Cell->Hint = FText::FromString(TEXT("Clique ou clique direito: tirar · arraste para a mochila"));
+		Cell->SetItem(Worn, 1);
 		if (Worn)
 		{
-			Button->SetToolTipText(FText::Format(FText::FromString(TEXT("{0}\n(clique para tirar)")), IoAUI::ItemName(Worn)));
-			TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
-			OnClick(Button, [WeakInv, EquipSlot] { if (WeakInv.IsValid()) WeakInv->RequestUnequip(EquipSlot); });
+			auto TakeOff = [WeakInv, EquipSlot] { if (WeakInv.IsValid()) WeakInv->RequestUnequip(EquipSlot); };
+			Cell->OnLeftClick = TakeOff;
+			Cell->OnRightClick = TakeOff;
 		}
-		Column->AddChildToVerticalBox(Sized(WidgetTree, Button, SlotCell, SlotCell))->SetPadding(FMargin(0.f, 8.f));
-	};
-	AddSlot(LeftSlots, EIoAEquipSlot::Head);
-	AddSlot(LeftSlots, EIoAEquipSlot::Hands);
-	AddSlot(LeftSlots, EIoAEquipSlot::Legs);
-	AddSlot(RightSlots, EIoAEquipSlot::Torso);
-	AddSlot(RightSlots, EIoAEquipSlot::Belt);
-	AddSlot(RightSlots, EIoAEquipSlot::Feet);
-	AddSlot(HandSlot, EIoAEquipSlot::Hand);
+		// Dropping a bag stack that goes here puts it on.
+		Cell->OnDropped = [this, WeakInv, EquipSlot](UIoAItemDragOp* Op)
+		{
+			if (WeakInv.IsValid() && Op->Source == EIoASlotSource::Bag && Op->Item && Op->Item->EquipSlot == EquipSlot)
+			{
+				WeakInv->RequestEquip(Op->Item);
+			}
+			RequestRefresh();
+		};
+		Column->AddChildToVerticalBox(Cell)->SetPadding(FMargin(0.f, 9.f));
+	}
 }
 
 void UIoAInventoryWidget::SetOpen(bool bInOpen)
@@ -256,7 +255,7 @@ void UIoAInventoryWidget::StartPreview()
 	// Camera in front of the character looking back at it; only the visible body and gear are drawn.
 	PreviewCapture = NewObject<USceneCaptureComponent2D>(Owner, TEXT("InventoryPreviewCapture"));
 	PreviewCapture->SetupAttachment(Owner->GetRootComponent());
-	PreviewCapture->SetRelativeLocationAndRotation(FVector(460.f, 0.f, 0.f), FRotator(0.f, 180.f, 0.f));
+	PreviewCapture->SetRelativeLocationAndRotation(FVector(505.f, 0.f, 5.f), FRotator(0.f, 180.f, 0.f)); // about 2 m tall: hair and boots fit
 	PreviewCapture->FOVAngle = 11.f;
 	PreviewCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	PreviewCapture->CaptureSource = SCS_SceneColorHDR;

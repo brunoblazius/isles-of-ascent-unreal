@@ -9,7 +9,10 @@ class UTextBlock;
 class UUniformGridPanel;
 struct FIoAItemStack;
 
-/** E on a chest: its slots beside the bag; clicking a stack moves it to the other side. */
+/**
+ * E on a chest (or a boat's hold): its slots beside the bag. A click moves a stack to the other side; stacks can
+ * also be dragged across, and within the bag to reorder it.
+ */
 UCLASS()
 class ISLESOFASCENT_API UIoAChestWidget : public UIoAScreenWidget
 {
@@ -33,6 +36,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ChestTitle;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ChestCount;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> BagCount;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> FrameTitle;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUniformGridPanel> ChestGrid;

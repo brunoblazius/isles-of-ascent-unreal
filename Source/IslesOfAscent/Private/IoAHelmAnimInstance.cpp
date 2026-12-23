@@ -18,7 +18,11 @@ namespace
 	constexpr float Lean = 4.f;          // forward, on each of three spine bones (deg)
 	constexpr float HandleInset = 6.f;   // grip centre below the top of the board (cm)
 	constexpr float SeatedHip = 11.f;    // hip joint above the bench (cm)
-	constexpr float SeatedLegs = 52.f;   // feet in front of the hips (cm)
+	constexpr float SeatedLegs = 70.f;   // feet in front of the hips (cm)
+	constexpr float SeatedFeet = 15.f;   // each foot, outwards from the middle (cm)
+	constexpr float SeatedToes = 8.f;    // toes outwards (deg)
+	constexpr float HandOnThigh = 13.5f; // wrist of the free hand above the thigh bone (cm)
+	constexpr float KnucklesOnThigh = 11.f;  // the same for the visible body's knuckles (cm)
 
 	FCompactPoseBoneIndex Bone(const FBoneContainer& Bones, const TCHAR* Name)
 	{
@@ -47,6 +51,37 @@ namespace
 		Pose.SetComponentSpaceTransform(Lower, B);
 		Pose.SetComponentSpaceTransform(End, C);
 	}
+
+	/** Lays the left hand palm down, fingers along Direction. */
+	void LayHand(FCSPose<FCompactPose>& Pose, FCompactPoseBoneIndex Hand, FCompactPoseBoneIndex Middle,
+		FCompactPoseBoneIndex Index, FCompactPoseBoneIndex Pinky, const FVector& Direction)
+	{
+		if (Hand == INDEX_NONE || Middle == INDEX_NONE || Index == INDEX_NONE || Pinky == INDEX_NONE)
+		{
+			return;
+		}
+		FTransform T = Pose.GetComponentSpaceTransform(Hand);
+		const FVector Fingers = Pose.GetComponentSpaceTransform(Middle).GetLocation() - T.GetLocation();
+		const FVector Thumbwards = Pose.GetComponentSpaceTransform(Index).GetLocation() - Pose.GetComponentSpaceTransform(Pinky).GetLocation();
+		const FQuat Now = FRotationMatrix::MakeFromXY(Fingers, Thumbwards).ToQuat();
+		const FQuat Wanted = FRotationMatrix::MakeFromXY(Direction, FVector(-Direction.Y, Direction.X, 0.f)).ToQuat();
+		T.SetRotation(Wanted * Now.Inverse() * T.GetRotation());
+		Pose.SetComponentSpaceTransform(Hand, T);
+	}
+
+	/** Turns a flat foot so its toes point forward, Out degrees to the character's left. */
+	void PointToes(FCSPose<FCompactPose>& Pose, FCompactPoseBoneIndex Foot, FCompactPoseBoneIndex Ball, float Out)
+	{
+		if (Foot == INDEX_NONE || Ball == INDEX_NONE)
+		{
+			return;
+		}
+		FTransform T = Pose.GetComponentSpaceTransform(Foot);
+		const FVector Toes = Pose.GetComponentSpaceTransform(Ball).GetLocation() - T.GetLocation();
+		const float Now = FMath::Atan2(Toes.X, Toes.Y);  // 0 = straight ahead (+Y), positive to the left (+X)
+		T.SetRotation(FQuat(FVector::UpVector, Now - FMath::DegreesToRadians(Out)) * T.GetRotation());
+		Pose.SetComponentSpaceTransform(Foot, T);
+	}
 }
 
 struct FIoAHelmAnimProxy : public FAnimInstanceProxy
@@ -62,6 +97,9 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 	float SeatHeight = 0.f;
 	/** Added to the aim until the visible fist is on the handle: the retarget does not copy positions exactly. */
 	FVector Correction = FVector::ZeroVector;
+	/** The same for the free hand on the thigh, and how far it still has to turn to lie along it (rad). */
+	FVector RestCorrection = FVector::ZeroVector;
+	float RestTurn = 0.f;
 
 	virtual void PreUpdate(UAnimInstance* Instance, float DeltaSeconds) override
 	{
@@ -100,6 +138,20 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 					const FVector Miss = Handle - Leader->GetComponentTransform().InverseTransformPosition(Fist);
 					Correction = (Correction + Miss * FMath::Min(1.f, DeltaSeconds * 8.f)).GetClampedToMaxSize(20.f);
 				}
+				if (SeatHeight > 0.f)
+				{
+					const FTransform& Space = Leader->GetComponentTransform();
+					const FVector Hip = Space.InverseTransformPosition(Body->GetSocketLocation(TEXT("thigh_l")));
+					const FVector Knee = Space.InverseTransformPosition(Body->GetSocketLocation(TEXT("calf_l")));
+					const FVector Wrist = Space.InverseTransformPosition(Body->GetSocketLocation(TEXT("hand_l")));
+					const FVector Knuckles = Space.InverseTransformPosition(Body->GetSocketLocation(TEXT("middle_01_l")));
+					const float Gain = FMath::Min(1.f, DeltaSeconds * 6.f);
+					const FVector RestMiss = FMath::Lerp(Hip, Knee, 0.65f) + FVector(0.f, 0.f, KnucklesOnThigh) - Knuckles;
+					RestCorrection = (RestCorrection + RestMiss * Gain).GetClampedToMaxSize(20.f);
+					const FVector Along = Knee - Hip, Fingers = Knuckles - Wrist;
+					const float Off = FMath::FindDeltaAngleRadians(FMath::Atan2(Fingers.Y, Fingers.X), FMath::Atan2(Along.Y, Along.X));
+					RestTurn = FMath::Clamp(RestTurn + Off * Gain, -1.2f, 1.2f);
+				}
 			}
 		}
 	}
@@ -127,6 +179,7 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 
 		FVector LeftFoot, RightFoot;
 		float Drop = Crouch;
+		float Turned = 0.f;  // how far the idle turns the hips (rad)
 		{
 			FCSPose<FCompactPose> Before;
 			Before.InitPose(Output.Pose);
@@ -136,8 +189,16 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 			{
 				// Hips down onto the bench, feet on the floor in front.
 				Drop = Before.GetComponentSpaceTransform(Pelvis).GetLocation().Z - SeatHeight - SeatedHip;
-				LeftFoot.Y += SeatedLegs;
-				RightFoot.Y += SeatedLegs;
+				const FVector Hips = Before.GetComponentSpaceTransform(Pelvis).GetLocation();
+				LeftFoot = FVector(Hips.X + SeatedFeet, Hips.Y + SeatedLegs, LeftFoot.Z);
+				RightFoot = FVector(Hips.X - SeatedFeet, Hips.Y + SeatedLegs, RightFoot.Z);
+				// Measured here: reading the thighs in the pose being changed would leave them where they were.
+				const FCompactPoseBoneIndex ThighL = Bone(Bones, TEXT("thigh_l")), ThighR = Bone(Bones, TEXT("thigh_r"));
+				if (ThighL != INDEX_NONE && ThighR != INDEX_NONE)
+				{
+					const FVector Across = Before.GetComponentSpaceTransform(ThighL).GetLocation() - Before.GetComponentSpaceTransform(ThighR).GetLocation();
+					Turned = FMath::Atan2(Across.Y, Across.X);
+				}
 			}
 			// A low handle out of the arm's reach: bend the knees more.
 			else if (bHasHandle)
@@ -156,8 +217,14 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 			Pose.InitPose(Output.Pose);
 			FTransform Hips = Pose.GetComponentSpaceTransform(Pelvis);
 			Hips.AddToTranslation(FVector(0.f, 0.f, -Drop));
+			FQuat Forward(FVector(-1.f, 0.f, 0.f), FMath::DegreesToRadians(Lean));
+			if (Turned != 0.f)
+			{
+				// Square the hips to the bench, and give the turn back along the spine.
+				Hips.SetRotation(FQuat(FVector::UpVector, -Turned) * Hips.GetRotation());
+				Forward = FQuat(FVector::UpVector, Turned / 3.f) * Forward;
+			}
 			Pose.SetComponentSpaceTransform(Pelvis, Hips);
-			const FQuat Forward(FVector(-1.f, 0.f, 0.f), FMath::DegreesToRadians(Lean));
 			for (const TCHAR* Name : { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03") })
 			{
 				const FCompactPoseBoneIndex Spine = Bone(Bones, Name);
@@ -173,8 +240,28 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 
 		FCSPose<FCompactPose> Pose;
 		Pose.InitPose(Output.Pose);
-		Reach(Pose, Bone(Bones, TEXT("thigh_l")), Bone(Bones, TEXT("calf_l")), FootL, LeftFoot, FVector(10.f, 60.f, 0.f), false);
-		Reach(Pose, Bone(Bones, TEXT("thigh_r")), Bone(Bones, TEXT("calf_r")), FootR, RightFoot, FVector(-10.f, 60.f, 0.f), false);
+		// Knees bend forward standing, and up when seated (or the thighs would go down through the bench).
+		const bool bSeated = SeatHeight > 0.f;
+		const FVector Knee = bSeated ? FVector(4.f, 40.f, 200.f) : FVector(10.f, 60.f, 0.f);
+		Reach(Pose, Bone(Bones, TEXT("thigh_l")), Bone(Bones, TEXT("calf_l")), FootL, LeftFoot, Knee, false);
+		Reach(Pose, Bone(Bones, TEXT("thigh_r")), Bone(Bones, TEXT("calf_r")), FootR, RightFoot, FVector(-Knee.X, Knee.Y, Knee.Z), false);
+		if (bSeated)
+		{
+			PointToes(Pose, FootL, Bone(Bones, TEXT("ball_l")), SeatedToes);
+			PointToes(Pose, FootR, Bone(Bones, TEXT("ball_r")), -SeatedToes);
+			// The free hand rests on its thigh.
+			const FCompactPoseBoneIndex ThighL = Bone(Bones, TEXT("thigh_l")), CalfL = Bone(Bones, TEXT("calf_l"));
+			if (ThighL != INDEX_NONE && CalfL != INDEX_NONE)
+			{
+				const FCompactPoseBoneIndex HandL = Bone(Bones, TEXT("hand_l"));
+				const FVector Hip = Pose.GetComponentSpaceTransform(ThighL).GetLocation();
+				const FVector KneeL = Pose.GetComponentSpaceTransform(CalfL).GetLocation();
+				Reach(Pose, Bone(Bones, TEXT("upperarm_l")), Bone(Bones, TEXT("lowerarm_l")), HandL,
+					FMath::Lerp(Hip, KneeL, 0.5f) + FVector(2.f, 0.f, HandOnThigh) + RestCorrection, FVector(40.f, -40.f, 0.f), true);
+				LayHand(Pose, HandL, Bone(Bones, TEXT("middle_01_l")), Bone(Bones, TEXT("index_01_l")), Bone(Bones, TEXT("pinky_01_l")),
+					FQuat(FVector::UpVector, RestTurn).RotateVector(KneeL - Hip));
+			}
+		}
 		if (bHasHandle)
 		{
 			// Elbow out to the right and back. Twice: the wrist turns with the forearm, moving the fist.

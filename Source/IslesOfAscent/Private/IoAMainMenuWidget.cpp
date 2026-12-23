@@ -107,6 +107,15 @@ void UIoAMainMenuWidget::BuildTree()
 	UCanvasPanelSlot* ContentSlot = Root->AddChildToCanvas(Content);
 	ContentSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 	ContentSlot->SetOffsets(FMargin(0.f));
+
+	// First launch on this machine: measure it once and pick the graphics quality (a MacBook Air lands on Baixa).
+	// The player can change it later in Configurações; the result is saved, so this never runs again.
+	UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
+	if (Settings && !bPauseMode && !GIsEditor && Settings->GetLastGPUBenchmarkResult() < 0.f)
+	{
+		Settings->RunHardwareBenchmark();
+		Settings->ApplyHardwareBenchmarkResults();
+	}
 }
 
 void UIoAMainMenuWidget::Go(EPage Next)

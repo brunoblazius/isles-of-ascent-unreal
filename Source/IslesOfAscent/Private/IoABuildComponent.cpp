@@ -1,4 +1,6 @@
 #include "IoABuildComponent.h"
+#include "IoAStorageComponent.h"
+#include "IoATannery.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
@@ -869,6 +871,26 @@ void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
 		{
 			Inv->SendNotice(FText::FromString(TEXT("A mochila não tem espaço para o que está no baú")));
 			return;
+		}
+	}
+	// A station's output (and a tannery's curing hides) go to the bag the same way; if not all fits, it stays up.
+	if (AIoACraftingStation* Station = Cast<AIoACraftingStation>(Piece); Station && Station->Storage)
+	{
+		for (const FIoAItemStack& Stack : TArray<FIoAItemStack>(Station->Storage->GetItems()))
+		{
+			Station->Storage->RemoveItem(Stack.Item, Inv->AddItem(Stack.Item, Stack.Count));
+		}
+		AIoATannery* Tannery = Cast<AIoATannery>(Station);
+		const int32 Hides = Tannery ? Tannery->GetCuring() : 0;
+		const bool bHidesFit = !Tannery || !Tannery->RawHide || Hides == 0 || Inv->GetSpaceFor(Tannery->RawHide) >= Hides;
+		if (!Station->Storage->IsEmpty() || !bHidesFit)
+		{
+			Inv->SendNotice(FText::FromString(TEXT("A mochila não tem espaço para o que está na bancada")));
+			return;
+		}
+		if (Tannery && Hides > 0 && Tannery->RawHide)
+		{
+			Inv->AddItem(Tannery->RawHide, Tannery->TakeHidesBack());
 		}
 	}
 	const float Refund = PlaceableOf(Recipe) ? PlaceableOf(Recipe)->RefundFraction : 0.5f;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IoAItemData.h"
 #include "IoAScreenWidget.h"
 #include "IoAInventoryWidget.generated.h"
 
@@ -13,7 +14,11 @@ class UTextureRenderTarget2D;
 class UUniformGridPanel;
 class UVerticalBox;
 
-/** Tab screen: backpack grid on the left, worn slots around a live preview of the character on the right. */
+/**
+ * Tab screen: backpack grid on the left (with how full it is), worn slots around a live 3D preview of the character
+ * on the right. Stacks are dragged to reorder them, onto an equipment slot to wear them and back to the bag to take
+ * them off; right click equips or takes off, left click uses (eat, drink, place, wear).
+ */
 UCLASS()
 class ISLESOFASCENT_API UIoAInventoryWidget : public UIoAScreenWidget
 {
@@ -41,6 +46,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> BagCaption;
+
+	void FillEquipColumn(UVerticalBox* Column, const TArray<EIoAEquipSlot>& Slots);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> LeftSlots;

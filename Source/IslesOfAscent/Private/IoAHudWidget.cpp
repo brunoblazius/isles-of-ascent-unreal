@@ -30,6 +30,8 @@
 #include "IoAUIStyle.h"
 #include "IoAWeather.h"
 #include "IoARainCollector.h"
+#include "IoATannery.h"
+#include "IoAStorageComponent.h"
 #include "IoAArrow.h"
 
 void UIoAHudWidget::Init(UIoAInventoryComponent* InInventory)
@@ -304,8 +306,29 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	if (const AIoACraftingStation* Station = Inv && !bPanelOpen ? Inv->StationInReach() : nullptr)
 	{
+		// What E does here and what waits in the station: "Usar Bancada (2 prontos)", "Curtir 3 peles no Curtume (curtindo 4, próxima em 3:56)".
+		FString State;
+		const AIoATannery* Tannery = Cast<AIoATannery>(Station);
+		if (Tannery && Tannery->GetCuring() > 0)
+		{
+			const int32 Left = Tannery->GetSecondsToNext();
+			State = FString::Printf(TEXT("curtindo %d, próxima em %d:%02d"), Tannery->GetCuring(), Left / 60, Left % 60);
+		}
+		int32 Ready = 0;
+		for (const FIoAItemStack& Stack : Station->Storage ? Station->Storage->GetItems() : TArray<FIoAItemStack>())
+		{
+			Ready += Stack.Count;
+		}
+		if (Ready > 0)
+		{
+			State += FString::Printf(TEXT("%s%d %s"), State.IsEmpty() ? TEXT("") : TEXT(", "), Ready, Ready == 1 ? TEXT("pronto") : TEXT("prontos"));
+		}
+		const int32 Hides = Tannery ? Inv->CountItem(Tannery->RawHide) : 0;
+		const FString Action = Tannery && Inv->CanUseTannery(Tannery)
+			? FString::Printf(TEXT("Curtir %d %s no %s"), FMath::Min(Hides, Tannery->GetFree()), Hides == 1 ? TEXT("pele") : TEXT("peles"), *Station->DisplayName.ToString())
+			: FString::Printf(TEXT("Usar %s"), *Station->DisplayName.ToString());
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(TEXT("Usar {0}")), Station->DisplayName));
+		PromptText->SetText(FText::FromString(State.IsEmpty() ? Action : FString::Printf(TEXT("%s  (%s)"), *Action, *State)));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

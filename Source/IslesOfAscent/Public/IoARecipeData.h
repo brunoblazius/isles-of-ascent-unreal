@@ -6,6 +6,21 @@
 #include "IoAPlaceableData.h"
 #include "IoARecipeData.generated.h"
 
+/** Branch a recipe is drawn in on the tech tree screen. Presentation only: it changes no rule. */
+UENUM(BlueprintType)
+enum class EIoATechBranch : uint8
+{
+	/** Worked out from the data: clothing, stations, building, boats/beds/water, food, ammo, materials, tools. */
+	Auto,
+	Tools UMETA(DisplayName = "Ferramentas"),
+	Weapons UMETA(DisplayName = "Armas e caça"),
+	Clothing UMETA(DisplayName = "Vestuário e armaduras"),
+	Building UMETA(DisplayName = "Construção"),
+	Stations UMETA(DisplayName = "Bancadas e produção"),
+	Materials UMETA(DisplayName = "Materiais"),
+	Survival UMETA(DisplayName = "Sobrevivência"),
+};
+
 /** Turns a set of ingredients into a result item. One asset per recipe; its place in the tech tree lives here too. */
 UCLASS(BlueprintType)
 class ISLESOFASCENT_API UIoARecipeData : public UPrimaryDataAsset
@@ -37,6 +52,10 @@ public:
 	/** Row of the tree it is drawn in (Ferramentas, Vestuário, Materiais). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree")
 	EIoAItemCategory TreeSection = EIoAItemCategory::Tool;
+
+	/** Branch it is drawn in on the tech tree screen (Auto = from the data). Presentation only. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree")
+	EIoATechBranch TreeBranch = EIoATechBranch::Auto;
 
 	/** Recipes that must be unlocked first. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tech Tree")

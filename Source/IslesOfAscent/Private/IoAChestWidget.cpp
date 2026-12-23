@@ -19,11 +19,12 @@
 #include "IoAChest.h"
 #include "IoAInventoryComponent.h"
 #include "IoAUIStyle.h"
+#include "IoAItemSlotWidget.h"
 
 namespace
 {
-	constexpr int32 ChestColumns = 4;
-	constexpr float ChestCell = 76.f;
+	constexpr int32 GridColumns = 4;
+	constexpr float CellSize = 92.f;
 }
 
 void UIoAChestWidget::SetChest(AIoAChest* InChest)
@@ -51,42 +52,41 @@ void UIoAChestWidget::NativeDestruct()
 
 void UIoAChestWidget::BuildTree()
 {
-	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
-	WidgetTree->RootWidget = Root;
-	UVerticalBox* Screen = WidgetTree->ConstructWidget<UVerticalBox>();
-	UCanvasPanelSlot* ScreenSlot = Root->AddChildToCanvas(Screen);
-	ScreenSlot->SetAnchors(FAnchors(0.5f, 0.5f));
-	ScreenSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-	ScreenSlot->SetAutoSize(true);
-	Screen->AddChildToVerticalBox(IoAUI::MakeHeader(WidgetTree, FText::FromString(TEXT("Baú")), FText::FromString(TEXT("E"))));
+	UVerticalBox* Body = nullptr;
+	UTextBlock* TitleText = nullptr;
+	UWidget* Frame = IoAUI::MakeFrame(WidgetTree, FText::FromString(TEXT("Baú")), TEXT("Mochila"), FText::FromString(TEXT("E")), Body, nullptr, &TitleText);
+	FrameTitle = TitleText;
+	SetScreenFrame(Frame);
 
-	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-	Screen->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
-	auto Column = [this, Row](const FText& Title, UTextBlock*& OutTitle, UUniformGridPanel*& OutGrid)
+	UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Body->AddChildToVerticalBox(Columns);
+	auto Column = [this, Columns](const FString& Glyph, const FText& Title, UTextBlock*& OutTitle, UTextBlock*& OutCount, UUniformGridPanel*& OutGrid)
 	{
-		UBorder* Panel = IoAUI::MakePanel(WidgetTree, FMargin(18.f));
 		UVerticalBox* Box = WidgetTree->ConstructWidget<UVerticalBox>();
-		Panel->SetContent(Box);
-		OutTitle = IoAUI::MakeText(WidgetTree, Title, 20, true);
-		Box->AddChildToVerticalBox(OutTitle)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		UTextBlock* Count = nullptr;
+		UWidget* Header = IoAUI::MakeSectionHeader(WidgetTree, Glyph, Title, &Count);
+		Box->AddChildToVerticalBox(IoAUI::Sized(WidgetTree, Header, GridColumns * (CellSize + 14.f), 0.f));
+		OutCount = Count;
+		OutTitle = nullptr;
 		OutGrid = WidgetTree->ConstructWidget<UUniformGridPanel>();
-		OutGrid->SetSlotPadding(FMargin(4.f));
-		Box->AddChildToVerticalBox(OutGrid);
-		Row->AddChildToHorizontalBox(Panel)->SetPadding(FMargin(6.f, 0.f));
+		OutGrid->SetSlotPadding(FMargin(7.f));
+		Box->AddChildToVerticalBox(OutGrid)->SetHorizontalAlignment(HAlign_Center);
+		Columns->AddChildToHorizontalBox(Box)->SetVerticalAlignment(VAlign_Top);
 	};
-	UTextBlock* BagTitle = nullptr;
-	UTextBlock* ChestTitleBlock = nullptr;
+	UTextBlock* Unused = nullptr;
 	UUniformGridPanel* ChestGridPanel = nullptr;
 	UUniformGridPanel* BagGridPanel = nullptr;
-	Column(FText::FromString(TEXT("Baú")), ChestTitleBlock, ChestGridPanel);
-	Column(FText::FromString(TEXT("Mochila")), BagTitle, BagGridPanel);
-	ChestTitle = ChestTitleBlock;
+	UTextBlock* ChestCountText = nullptr;
+	UTextBlock* BagCountText = nullptr;
+	Column(TEXT("Materiais"), FText::FromString(TEXT("Baú")), Unused, ChestCountText, ChestGridPanel);
+	Columns->AddChildToHorizontalBox(IoAUI::MakeDivider(WidgetTree, true, 0.4f))->SetPadding(FMargin(34.f, 0.f));
+	Column(TEXT("Mochila"), FText::FromString(TEXT("Mochila")), Unused, BagCountText, BagGridPanel);
 	ChestGrid = ChestGridPanel;
 	BagGrid = BagGridPanel;
+	ChestCount = ChestCountText;
+	BagCount = BagCountText;
 
-	UTextBlock* Hint = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Clique num item para passar para o outro lado")), 14, false, IoAUI::TextDim);
-	Hint->SetJustification(ETextJustify::Center);
-	Screen->AddChildToVerticalBox(Hint)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+	Body->AddChildToVerticalBox(IoAUI::MakeFooter(WidgetTree, {FText::FromString(TEXT("Arrastar para mover")), FText::FromString(TEXT("Clique para passar para o outro lado"))}));
 }
 
 void UIoAChestWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FIoAItemStack>& Items, int32 Slots, bool bFromChest)
@@ -94,46 +94,52 @@ void UIoAChestWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FIoAItemSta
 	Grid->ClearChildren();
 	for (int32 Index = 0; Index < Slots; ++Index)
 	{
-		UWidget* CellWidget = nullptr;
+		UIoAItemSlotWidget* Cell = MakeSlot(CellSize);
+		Cell->SetSource(bFromChest ? EIoASlotSource::Chest : EIoASlotSource::Bag, Index, bFromChest ? Chest.Get() : nullptr);
 		if (Items.IsValidIndex(Index) && Items[Index].Item)
 		{
 			UIoAItemData* Item = Items[Index].Item;
 			const int32 Count = Items[Index].Count;
-			UButton* Button = IoAUI::MakeButton(WidgetTree);
-			UOverlay* Content = WidgetTree->ConstructWidget<UOverlay>();
-			Button->SetContent(Content);
-			Button->SetToolTipText(IoAUI::ItemName(Item));
-			UOverlaySlot* IconSlot = Content->AddChildToOverlay(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Item), 54.f));
-			IconSlot->SetHorizontalAlignment(HAlign_Center);
-			IconSlot->SetVerticalAlignment(VAlign_Center);
-			if (Count > 1)
-			{
-				UOverlaySlot* CountSlot = Content->AddChildToOverlay(IoAUI::MakeText(WidgetTree, FText::AsNumber(Count), 14, true));
-				CountSlot->SetHorizontalAlignment(HAlign_Right);
-				CountSlot->SetVerticalAlignment(VAlign_Bottom);
-			}
+			Cell->Hint = FText::FromString(bFromChest ? TEXT("Clique: passar para a mochila") : TEXT("Clique: guardar no baú"));
+			Cell->SetItem(Item, Count);
 			TWeakObjectPtr<UIoAItemData> WeakItem = Item;
-			OnClick(Button, [this, WeakItem, Count, bFromChest]
+			auto Move = [this, WeakItem, Count, bFromChest]
 			{
 				UIoAInventoryComponent* Inv = Inventory.Get();
 				if (Inv && Chest.IsValid() && WeakItem.IsValid())
 				{
 					Inv->RequestChestMove(Chest.Get(), WeakItem.Get(), Count, bFromChest);
 				}
-			});
-			CellWidget = Button;
+			};
+			Cell->OnLeftClick = Move;
+			Cell->OnRightClick = Move;
 		}
 		else
 		{
-			UBorder* Empty = WidgetTree->ConstructWidget<UBorder>();
-			Empty->SetBrush(IoAUI::RoundedBrush(IoAUI::CellFill, IoAUI::GoldDim, 10.f, 1.2f));
-			CellWidget = Empty;
+			Cell->SetItem(nullptr, 0);
 		}
-		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-		Size->SetWidthOverride(ChestCell);
-		Size->SetHeightOverride(ChestCell);
-		Size->AddChild(CellWidget);
-		Grid->AddChildToUniformGrid(Size, Index / ChestColumns, Index % ChestColumns);
+		// Dropped here: from the other side it moves across; within the bag it reorders.
+		Cell->OnDropped = [this, Index, bFromChest](UIoAItemDragOp* Op)
+		{
+			UIoAInventoryComponent* Inv = Inventory.Get();
+			if (Inv && Chest.IsValid() && Op->Item)
+			{
+				if (bFromChest && Op->Source == EIoASlotSource::Bag)
+				{
+					Inv->RequestChestMove(Chest.Get(), Op->Item, Op->Count, false);
+				}
+				else if (!bFromChest && Op->Source == EIoASlotSource::Chest && Op->SourceActor == Chest)
+				{
+					Inv->RequestChestMove(Chest.Get(), Op->Item, Op->Count, true);
+				}
+				else if (!bFromChest && Op->Source == EIoASlotSource::Bag)
+				{
+					Inv->RequestMoveBagSlot(Op->Index, Index);
+				}
+			}
+			RequestRefresh();
+		};
+		Grid->AddChildToUniformGrid(Cell, Index / GridColumns, Index % GridColumns);
 	}
 }
 
@@ -148,8 +154,11 @@ void UIoAChestWidget::Refresh()
 	Actions.Reset();
 	if (Box)
 	{
-		ChestTitle->SetText(FText::Format(FText::FromString(TEXT("{0}  ({1}/{2})")), Box->GetDisplayName(), FText::AsNumber(Box->GetItems().Num()), FText::AsNumber(Box->GetCapacity())));
+		FrameTitle->SetText(Box->GetDisplayName());
+		ChestCount->SetText(FText::Format(FText::FromString(TEXT("{0} / {1}")), FText::AsNumber(Box->GetItems().Num()), FText::AsNumber(Box->GetCapacity())));
 		FillGrid(ChestGrid, Box->GetItems(), Box->GetCapacity(), true);
 	}
+	BagCount->SetText(FText::Format(FText::FromString(TEXT("{0} / {1}")), FText::AsNumber(Inv->GetItems().Num()), FText::AsNumber(Inv->MaxSlots)));
+	BagCount->SetColorAndOpacity(FSlateColor(Inv->GetItems().Num() >= Inv->MaxSlots ? IoAUI::Warning : IoAUI::TextDim));
 	FillGrid(BagGrid, Inv->GetItems(), Inv->MaxSlots, false);
 }

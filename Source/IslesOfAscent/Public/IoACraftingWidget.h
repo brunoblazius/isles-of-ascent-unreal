@@ -5,42 +5,55 @@
 #include "IoAScreenWidget.h"
 #include "IoACraftingWidget.generated.h"
 
+class AIoACraftingStation;
 class UHorizontalBox;
 class UIoARecipeData;
 class UScrollBox;
+class UTextBlock;
+class UUniformGridPanel;
 class UVerticalBox;
 
-/** Crafting screen: category tabs, recipe list and the selected recipe's ingredients with a craft button.
- *  Opened with B it lists what is made by hand; opened at a station (E) it lists that station's recipes. */
+/**
+ * Crafting screen, three columns: recipes on the left, the selected recipe in the middle (ingredients with what
+ * the bag has / what is needed, how many to make, Fabricar and why it cannot when it cannot) and, at a station,
+ * that station's own output on the right (Recolher tudo, take one stack with a click, or drag it to the bag area).
+ * Opened with B it lists what is made by hand (results go straight to the bag, no right column);
+ * opened at a station (E) it lists that station's recipes and the results wait in that station.
+ */
 UCLASS()
 class ISLESOFASCENT_API UIoACraftingWidget : public UIoAScreenWidget
 {
 	GENERATED_BODY()
 
 public:
-	/** None = crafting by hand. */
-	void SetStation(FName InStationId, const FText& InStationName);
+	/** Null = crafting by hand. */
+	void SetStation(AIoACraftingStation* InStation);
 
-	FName GetStation() const { return StationId; }
+	FName GetStation() const;
 
 protected:
 	virtual void BuildTree() override;
 	virtual void Refresh() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual void NativeDestruct() override;
 
 private:
 	TArray<UIoARecipeData*> VisibleRecipes() const;
 	void BuildTabs();
 	void BuildDetail(UIoARecipeData* Recipe);
+	void BuildOutput();
+	void UnbindStation();
 
-	/** Unset = "Todos". */
+	/** Unset = "Todas". */
 	TOptional<EIoAItemCategory> Category;
 	TWeakObjectPtr<UIoARecipeData> Selected;
+	int32 Quantity = 1;
 
-	FName StationId;
-	FText StationName;
+	TWeakObjectPtr<AIoACraftingStation> Station;
+	FDelegateHandle StationChanged;
 
 	UPROPERTY(Transient)
-	TObjectPtr<class UTextBlock> StationLabel;
+	TObjectPtr<UTextBlock> Title;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UHorizontalBox> Tabs;
@@ -50,4 +63,17 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> Detail;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> OutputColumn;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> OutputDivider;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> Output;
+
+	/** "Curtindo 4 peles · próxima em 3:12", updated every frame at a tannery. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CuringText;
 };

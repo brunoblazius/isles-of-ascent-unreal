@@ -2,9 +2,12 @@
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "IoAStorageComponent.h"
 
 AIoACraftingStation::AIoACraftingStation()
 {
+	Storage = CreateDefaultSubobject<UIoAStorageComponent>(TEXT("Storage"));
+	Storage->Capacity = 9;
 }
 
 bool AIoACraftingStation::IsNear(const AActor* Who, FName StationId)

@@ -40,6 +40,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "IoARainCollector.h"
+#include "IoATannery.h"
+#include "IoAStorageComponent.h"
 #include "TimerManager.h"
 #include "IoAArrow.h"
 #include "Camera/CameraComponent.h"
@@ -63,6 +65,8 @@ UIoAInventoryComponent::UIoAInventoryComponent()
 	// Ticks only while a bow is drawn (and the camera eases back after).
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	// After the bodies are posed: what the hands hold (nocked arrow, spear) follows this frame's hands, not the last's.
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 	SetIsReplicatedByDefault(true);
 
 	Hotbar.SetNum(HotbarSize);
@@ -346,7 +350,10 @@ void UIoAInventoryComponent::OnEscapePressed()
 	}
 	if (OpenScreen.IsValid() && OpenScreen->IsOpen())
 	{
-		ToggleScreen(OpenScreen.Get());
+		if (!OpenScreen->HandleEscape())
+		{
+			ToggleScreen(OpenScreen.Get());
+		}
 		return;
 	}
 	const APawn* Pawn = Cast<APawn>(GetOwner());
@@ -364,6 +371,14 @@ void UIoAInventoryComponent::OnEscapePressed()
 	}
 	MainMenu->SetPauseMode();
 	ToggleScreen(MainMenu);
+}
+
+void UIoAInventoryComponent::OnTechTreeClosePressed()
+{
+	if (TechTreeScreen && TechTreeScreen->IsOpen())
+	{
+		ToggleScreen(TechTreeScreen);
+	}
 }
 
 void UIoAInventoryComponent::ReturnToMenu()
@@ -503,6 +518,8 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 	EscapeInput = NewObject<UInputComponent>(this, TEXT("IoAEscapeInput"));
 	EscapeInput->RegisterComponent();
 	EscapeInput->BindKey(EKeys::Escape, IE_Pressed, this, &UIoAInventoryComponent::OnEscapePressed);
+	// F closes the tech tree (K opens and closes it too).
+	EscapeInput->BindKey(EKeys::F, IE_Pressed, this, &UIoAInventoryComponent::OnTechTreeClosePressed);
 	PC->PushInputComponent(EscapeInput);
 
 	if (HudClass)
@@ -597,6 +614,12 @@ void UIoAInventoryComponent::OnInteractPressed()
 	{
 		if (AIoACraftingStation* Station = StationInReach())
 		{
+			// With raw hides in the bag, E at the tannery puts them in to cure; otherwise E opens it like any station.
+			if (AIoATannery* Tannery = Cast<AIoATannery>(Station); Tannery && CanUseTannery(Tannery))
+			{
+				Server_UseTannery(Tannery);
+				return;
+			}
 			OpenStation(Station);
 			return;
 		}
@@ -684,7 +707,7 @@ void UIoAInventoryComponent::ToggleCraftingScreen()
 {
 	if (CraftingScreen && !CraftingScreen->IsOpen())
 	{
-		CraftingScreen->SetStation(NAME_None, FText::GetEmpty());
+		CraftingScreen->SetStation(nullptr);
 	}
 	ToggleScreen(CraftingScreen);
 }
@@ -737,6 +760,12 @@ void UIoAInventoryComponent::Multicast_PlayHarvest_Implementation(UAnimMontage* 
 {
 	ACharacter* Character = Cast<ACharacter>(GetOwner());
 	if (!Character || !Montage)
+	{
+		return;
+	}
+	// The archer let go before the server's draw came back: it would hold the pose with nothing to end it.
+	const UIoAItemData* InHand = GetEquipped(EIoAEquipSlot::Hand);
+	if (InHand && Montage == InHand->DrawMontage && !bDrawingBow && Character->IsLocallyControlled())
 	{
 		return;
 	}
@@ -1002,9 +1031,73 @@ void UIoAInventoryComponent::FaceLocation(const FVector& Location) const
 	}
 }
 
-void UIoAInventoryComponent::RequestCraft(UIoARecipeData* Recipe)
+void UIoAInventoryComponent::RequestCraft(UIoARecipeData* Recipe, int32 Count, AIoACraftingStation* Station)
 {
-	Server_Craft(Recipe);
+	Server_Craft(Recipe, FMath::Clamp(Count, 1, 99), Station);
+}
+
+bool UIoAInventoryComponent::IsStationInReach(const AIoACraftingStation* Station) const
+{
+	return Station && GetOwner() && FVector::Dist2D(Station->GetActorLocation(), GetOwner()->GetActorLocation()) <= FMath::Max(Station->Radius, InteractRange) + 150.f;
+}
+
+int32 UIoAInventoryComponent::MaxCraftable(const UIoARecipeData* Recipe) const
+{
+	if (!Recipe || Recipe->Ingredients.IsEmpty())
+	{
+		return Recipe ? 99 : 0;
+	}
+	int32 Most = 99;
+	for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
+	{
+		if (Ingredient.Item && Ingredient.Count > 0)
+		{
+			Most = FMath::Min(Most, CountItem(Ingredient.Item) / Ingredient.Count);
+		}
+	}
+	return Most;
+}
+
+bool UIoAInventoryComponent::CanCraftAt(const UIoARecipeData* Recipe, int32 Count, const AIoACraftingStation* Station, FText* WhyNot) const
+{
+	auto Fail = [WhyNot](const FText& Reason)
+	{
+		if (WhyNot)
+		{
+			*WhyNot = Reason;
+		}
+		return false;
+	};
+	if (!Recipe || !Recipe->Result || Count < 1)
+	{
+		return Fail(FText::FromString(TEXT("Escolha uma receita")));
+	}
+	if (!IsRecipeUnlocked(Recipe))
+	{
+		return Fail(FText::FromString(TEXT("Receita ainda não aprendida (Árvore de Evolução)")));
+	}
+	const UIoAStorageComponent* Out = nullptr;
+	if (!Recipe->RequiredStation.IsNone())
+	{
+		if (!Station || Station->StationId != Recipe->RequiredStation || !IsStationInReach(Station))
+		{
+			return Fail(FText::Format(FText::FromString(TEXT("Requer {0} por perto")), AIoACraftingStation::NameOf(this, Recipe->RequiredStation)));
+		}
+		Out = Station->Storage;
+	}
+	for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
+	{
+		if (CountItem(Ingredient.Item) < Ingredient.Count * Count)
+		{
+			return Fail(FText::Format(FText::FromString(TEXT("Faltam materiais: {0}")), Ingredient.Item ? Ingredient.Item->DisplayName : FText::GetEmpty()));
+		}
+	}
+	const int32 Total = FMath::Max(1, Recipe->ResultCount) * Count;
+	if (Out ? !Out->CanFit(Recipe->Result, Total) : SpaceFor(Recipe->Result) < Total)
+	{
+		return Fail(FText::FromString(Out ? TEXT("Saída da bancada cheia: recolha os itens prontos") : TEXT("Mochila sem espaço para o resultado")));
+	}
+	return true;
 }
 
 void UIoAInventoryComponent::RequestEquip(UIoAItemData* Item)
@@ -1256,25 +1349,182 @@ void UIoAInventoryComponent::ApplyGrip(const UIoAItemData* Tool, bool bUsing)
 	{
 		Offset = Tool->UseHoldOffset;
 	}
+	bool bFollow = false;
+	if (const FIoABodyGrip* Grip = Tool && BodyType ? BodyType->Grips.Find(const_cast<UIoAItemData*>(Tool)) : nullptr)
+	{
+		Offset = bUsing && Tool->bUseHoldWhenUsing ? Grip->Use : Grip->Hold;
+		bFollow = Grip->bFollowLeftHand && Hand == Body && Bone == HandBoneName;
+	}
 	if (Hand && (HeldComponent->GetAttachParent() != Hand || HeldComponent->GetAttachSocketName() != Bone))
 	{
 		HeldComponent->AttachToComponent(Hand, FAttachmentTransformRules::KeepRelativeTransform, Bone);
 	}
 	HeldComponent->SetRelativeTransform(Offset);
+	bFollowLeftHand = bFollow;
+	FollowBase = Offset;
+	FollowWeight = 0.f;
+	if (bFollowLeftHand)
+	{
+		SetComponentTickEnabled(true);
+	}
 }
 
-void UIoAInventoryComponent::Server_Craft_Implementation(UIoARecipeData* Recipe)
+void UIoAInventoryComponent::FollowLeftHand(float DeltaTime)
 {
-	if (!CanCraft(Recipe) || SpaceFor(Recipe->Result) < Recipe->ResultCount)
+	const USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName);
+	if (!bFollowLeftHand || !HeldComponent || !Body || HeldComponent->GetAttachParent() != Body)
 	{
 		return;
 	}
+	// The middle of the closed fingers: where the shaft goes through a fist.
+	auto Fist = [Body](const TCHAR* Side)
+	{
+		FVector Sum = FVector::ZeroVector;
+		for (const TCHAR* Finger : { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") })
+		{
+			for (int32 Joint = 1; Joint <= 3; ++Joint)
+			{
+				Sum += Body->GetSocketLocation(*FString::Printf(TEXT("%s_0%d_%s"), Finger, Joint, Side));
+			}
+		}
+		return Sum / 12.f;
+	};
+	// All in the right hand's space, so the frame the pose was taken from does not matter.
+	const FTransform Hand = Body->GetSocketTransform(HandBoneName);
+	const FVector Right = Hand.InverseTransformPosition(Fist(TEXT("r")));
+	const FVector Reach = (Hand.InverseTransformPosition(Fist(TEXT("l"))) - Right).GetSafeNormal();
+	FVector Shaft = FollowBase.GetUnitAxis(EAxis::Z);
+	Shaft *= FVector::DotProduct(Shaft, Reach) < 0.f ? -1.f : 1.f;
+	// Past this the left hand has let go of the shaft (a swing's follow-through): ease back to the plain grip.
+	constexpr float LetGoDegrees = 25.f;
+	const bool bHolds = FVector::DotProduct(Shaft, Reach) > FMath::Cos(FMath::DegreesToRadians(LetGoDegrees));
+	// The weight eases, not the turn: while the hand holds, the shaft does not trail behind it.
+	FollowWeight = FMath::FInterpConstantTo(FollowWeight, bHolds ? 1.f : 0.f, DeltaTime, 8.f);
+	const FQuat FollowTurn = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Shaft, Reach), FollowWeight);
+	FTransform Offset = FollowBase;
+	Offset.SetRotation(FollowTurn * FollowBase.GetRotation());
+	Offset.SetTranslation(Right + FollowTurn.RotateVector(FollowBase.GetTranslation() - Right));
+	HeldComponent->SetRelativeTransform(Offset);
+}
+
+void UIoAInventoryComponent::Server_Craft_Implementation(UIoARecipeData* Recipe, int32 Count, AIoACraftingStation* Station)
+{
+	Count = FMath::Clamp(Count, 1, 99);
+	// Pieces to place are built through the build component, never here.
+	FText WhyNot;
+	if (!Recipe || Recipe->Placeable || !CanCraftAt(Recipe, Count, Station, &WhyNot))
+	{
+		if (!WhyNot.IsEmpty())
+		{
+			Client_Notice(WhyNot);
+		}
+		return;
+	}
+	// Everything was checked above (ingredients and room for all of the result), so nothing below can fail halfway.
 	for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
 	{
-		RemoveItem(Ingredient.Item, Ingredient.Count);
+		RemoveItem(Ingredient.Item, Ingredient.Count * Count);
 	}
-	AddItem(Recipe->Result, Recipe->ResultCount);
-	AddKnowledge(PointsPerCraft);
+	const int32 Total = FMath::Max(1, Recipe->ResultCount) * Count;
+	if (!Recipe->RequiredStation.IsNone() && Station && Station->Storage)
+	{
+		Station->Storage->AddItem(Recipe->Result, Total);
+	}
+	else
+	{
+		AddItem(Recipe->Result, Total);
+	}
+	AddKnowledge(PointsPerCraft * Count);
+}
+
+void UIoAInventoryComponent::RequestStationTake(AIoACraftingStation* Station, UIoAItemData* Item, int32 Count)
+{
+	Server_StationTake(Station, Item, Count);
+}
+
+void UIoAInventoryComponent::RequestStationTakeAll(AIoACraftingStation* Station)
+{
+	Server_StationTakeAll(Station);
+}
+
+void UIoAInventoryComponent::Server_StationTake_Implementation(AIoACraftingStation* Station, UIoAItemData* Item, int32 Count)
+{
+	if (!IsStationInReach(Station) || !Station->Storage || !Item || Count <= 0)
+	{
+		return;
+	}
+	// Only what the bag accepts leaves the station: nothing is lost and nothing doubles.
+	const int32 Wanted = FMath::Min(Count, Station->Storage->CountItem(Item));
+	const int32 Added = AddItem(Item, Wanted);
+	Station->Storage->RemoveItem(Item, Added);
+	if (Added < Wanted)
+	{
+		Client_Notice(FText::FromString(TEXT("Mochila cheia: o resto ficou na bancada")));
+	}
+}
+
+void UIoAInventoryComponent::Server_StationTakeAll_Implementation(AIoACraftingStation* Station)
+{
+	if (!IsStationInReach(Station) || !Station->Storage)
+	{
+		return;
+	}
+	bool bLeft = false;
+	for (const FIoAItemStack& Stack : TArray<FIoAItemStack>(Station->Storage->GetItems()))
+	{
+		const int32 Added = AddItem(Stack.Item, Stack.Count);
+		Station->Storage->RemoveItem(Stack.Item, Added);
+		bLeft |= Added < Stack.Count;
+	}
+	if (bLeft)
+	{
+		Client_Notice(FText::FromString(TEXT("Mochila cheia: o resto ficou na bancada")));
+	}
+}
+
+void UIoAInventoryComponent::RequestMoveBagSlot(int32 From, int32 To)
+{
+	if (From != To)
+	{
+		Server_MoveBagSlot(From, To);
+	}
+}
+
+void UIoAInventoryComponent::Server_MoveBagSlot_Implementation(int32 From, int32 To)
+{
+	if (!Items.IsValidIndex(From) || To < 0 || To >= MaxSlots || From == To)
+	{
+		return;
+	}
+	if (Items.IsValidIndex(To))
+	{
+		// Same item: fill the target stack first; otherwise swap the two.
+		if (Items[To].Item == Items[From].Item && Items[To].Item)
+		{
+			const int32 Room = FMath::Max(0, Items[To].Item->MaxStack - Items[To].Count);
+			const int32 Moved = FMath::Min(Room, Items[From].Count);
+			if (Moved > 0)
+			{
+				Items[To].Count += Moved;
+				Items[From].Count -= Moved;
+				if (Items[From].Count <= 0)
+				{
+					Items.RemoveAt(From);
+				}
+				OnRep_Items();
+				return;
+			}
+		}
+		Items.Swap(From, To);
+	}
+	else
+	{
+		// Empty cell: the bag is a packed list, so the stack goes last.
+		const FIoAItemStack Moved = Items[From];
+		Items.RemoveAt(From);
+		Items.Add(Moved);
+	}
+	OnRep_Items();
 }
 
 void UIoAInventoryComponent::Server_Equip_Implementation(UIoAItemData* Item)
@@ -1389,17 +1639,15 @@ void UIoAInventoryComponent::ApplyClothing()
 	if (BodyType)
 	{
 		TSubclassOf<UAnimInstance> WantedAnim = Tool && Tool->bAnimatedHands && BodyType->HandsAnimClass ? BodyType->HandsAnimClass : BodyType->AnimClass;
-		// Finger-only variants for the male base mesh. Other equipment retains its original animation.
+		// Finger-only variants, when this body has them. Other equipment retains its original animation.
 		const bool bWoodcutting = Tool && Tool->GetPathName() == TEXT("/Game/IoA/Items/DA_Item_Machado_Pedra.DA_Item_Machado_Pedra");
-		if ((!Tool || bWoodcutting) && BodyType->GetPathName() == TEXT("/Game/IoA/Characters/Modular/DA_Body_M.DA_Body_M"))
+		if (!Tool && BodyType->FreeHandsAnimClass)
 		{
-			const TCHAR* PosePath = bWoodcutting
-				? TEXT("/Game/IoA/Characters/Modular/Base_M/HandPoses/ABP_M_WoodcuttingIdle.ABP_M_WoodcuttingIdle_C")
-				: TEXT("/Game/IoA/Characters/Modular/Base_M/HandPoses/ABP_M_FreeHands.ABP_M_FreeHands_C");
-			if (UClass* PoseClass = LoadClass<UAnimInstance>(nullptr, PosePath))
-			{
-				WantedAnim = PoseClass;
-			}
+			WantedAnim = BodyType->FreeHandsAnimClass;
+		}
+		else if (bWoodcutting && BodyType->WoodcuttingAnimClass)
+		{
+			WantedAnim = BodyType->WoodcuttingAnimClass;
 		}
 		if (WantedAnim && Body->GetAnimClass() != WantedAnim)
 		{
@@ -1795,7 +2043,7 @@ void UIoAInventoryComponent::OpenStation(AIoACraftingStation* Station)
 	{
 		Server_UseStation(Station);
 	}
-	CraftingScreen->SetStation(Station->StationId, Station->DisplayName);
+	CraftingScreen->SetStation(Station);
 	if (!CraftingScreen->IsOpen())
 	{
 		ToggleScreen(CraftingScreen);
@@ -2000,6 +2248,36 @@ void UIoAInventoryComponent::Server_FillFromCollector_Implementation(AIoARainCol
 		}
 	}
 	Client_Notice(FText::Format(FText::FromString(TEXT("Você encheu {0} {1}")), Filled, FText::FromString(Filled == 1 ? TEXT("cuia") : TEXT("cuias"))));
+}
+
+bool UIoAInventoryComponent::CanUseTannery(const AIoATannery* Tannery) const
+{
+	return Tannery && Tannery->GetFree() > 0 && CountItem(Tannery->RawHide) > 0;
+}
+
+void UIoAInventoryComponent::RequestTannerHides(AIoATannery* Tannery)
+{
+	Server_UseTannery(Tannery);
+}
+
+void UIoAInventoryComponent::Server_UseTannery_Implementation(AIoATannery* Tannery)
+{
+	if (!Tannery || !Tannery->RawHide || !IsStationInReach(Tannery))
+	{
+		return;
+	}
+	const int32 Put = Tannery->AddHides(CountItem(Tannery->RawHide));
+	if (Put > 0)
+	{
+		RemoveItem(Tannery->RawHide, Put);
+		const int32 Minutes = FMath::CeilToInt(Tannery->CureSeconds / 60.f);
+		Client_Notice(FText::FromString(FString::Printf(TEXT("%d %s no curtume: o couro fica pronto em %d min"), Put,
+			Put == 1 ? TEXT("pele curtindo") : TEXT("peles curtindo"), Minutes)));
+	}
+	else if (CountItem(Tannery->RawHide) > 0)
+	{
+		Client_Notice(FText::FromString(TEXT("O curtume está cheio de peles")));
+	}
 }
 
 void UIoAInventoryComponent::RequestDrink(UIoAItemData* Item)
@@ -2337,13 +2615,6 @@ void UIoAInventoryComponent::Server_ReleaseDraw_Implementation(FVector_NetQuanti
 	ApplyDrawState();
 	if (!bShoot || !bWasDrawing || !Bow || !Bow->IsRangedWeapon() || Draw < Bow->MinDrawFraction)
 	{
-		if (Bow && Bow->DrawMontage)
-		{
-			if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
-			{
-				Character->StopAnimMontage(Bow->DrawMontage);
-			}
-		}
 		return;
 	}
 	UIoAItemData* Ammo = Bow->AmmoItem;
@@ -2412,8 +2683,19 @@ void UIoAInventoryComponent::ApplyDrawState()
 	Movement->MaxWalkSpeed = bDrawingBow ? DefaultWalkSpeed * AimWalkScale : DefaultWalkSpeed;
 	SetComponentTickEnabled(true);
 
-	// The bow turns upright and points ahead in the aiming hand, and hangs again after the shot.
+	// The aim is held in a loop, so every machine ends it itself when the string is let go (shot or not).
 	const UIoAItemData* Bow = GetEquipped(EIoAEquipSlot::Hand);
+	if (bDrawingBow)
+	{
+		HeldDraw = Bow ? Bow->DrawMontage.Get() : nullptr;
+	}
+	else if (HeldDraw.IsValid())
+	{
+		Character->StopAnimMontage(HeldDraw.Get());
+		HeldDraw.Reset();
+	}
+
+	// The bow turns upright and points ahead in the aiming hand, and hangs again after the shot.
 	if (Bow && Bow->IsRangedWeapon() && Bow->bUseHoldWhenUsing)
 	{
 		FTimerManager& Timers = GetWorld()->GetTimerManager();
@@ -2466,10 +2748,11 @@ void UIoAInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	}
 
 	UpdateNockedArrow();
+	FollowLeftHand(DeltaTime);
 
 	// The owner's camera eases in over the shoulder and back out.
 	const APawn* Pawn = Cast<APawn>(GetOwner());
-	if (Pawn && Pawn->IsLocallyControlled() && bCameraDefaultsKnown)
+	if (Pawn && Pawn->IsLocallyControlled() && bCameraDefaultsKnown && (bDrawingBow || AimBlend > 0.f))
 	{
 		AimBlend = FMath::FInterpConstantTo(AimBlend, bDrawingBow ? 1.f : 0.f, DeltaTime, 5.f);
 		const float Ease = FMath::SmoothStep(0.f, 1.f, AimBlend);
@@ -2484,12 +2767,12 @@ void UIoAInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		}
 		if (!bDrawingBow && AimBlend <= 0.f)
 		{
-			SetComponentTickEnabled(false);
+			SetComponentTickEnabled(bFollowLeftHand);
 		}
 	}
 	else if (!bDrawingBow)
 	{
-		SetComponentTickEnabled(false);
+		SetComponentTickEnabled(bFollowLeftHand);
 	}
 }
 
@@ -2552,10 +2835,16 @@ void UIoAInventoryComponent::UpdateNockedArrow()
 	};
 	// The nock sits on the string between the index and middle fingers; the shaft rests on top of the bow fist, on
 	// the index knuckle (the fist's top is from the little finger toward the index), not through the hand.
-	const FVector StringHand = Fist(TEXT("index_02_r"), TEXT("middle_02_r"));
+	FVector StringHand = Fist(TEXT("index_02_r"), TEXT("middle_02_r"));
 	const FVector Index = Body->GetSocketLocation(TEXT("index_01_l"));
 	const FVector FistUp = (Index - Body->GetSocketLocation(TEXT("pinky_01_l"))).GetSafeNormal();
 	const FVector BowHand = Index + FistUp * ArrowRestHeight;
+	if (BodyType && BodyType->NockAwayFromChest > 0.f)
+	{
+		const FVector Draw = (BowHand - StringHand).GetSafeNormal();
+		const FVector FromChest = StringHand - Body->GetSocketLocation(TEXT("spine_05"));
+		StringHand += FVector::VectorPlaneProject(FromChest, Draw).GetSafeNormal() * BodyType->NockAwayFromChest;
+	}
 	const FVector Along = (BowHand - StringHand).GetSafeNormal();
 	// The mesh's origin is the head: it sits ahead of the bow by what the shaft is longer than the draw.
 	const float Length = NockedArrow->GetStaticMesh() ? NockedArrow->GetStaticMesh()->GetBoundingBox().GetSize().X : 75.f;
