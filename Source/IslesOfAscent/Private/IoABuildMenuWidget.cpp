@@ -16,6 +16,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "IoABuildComponent.h"
+#include "IoACraftingStation.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
 #include "IoATechTree.h"
@@ -49,6 +50,9 @@ void UIoABuildMenuWidget::BuildTree()
 	Cards = WidgetTree->ConstructWidget<UUniformGridPanel>();
 	Cards->SetSlotPadding(FMargin(6.f));
 	Scroll->AddChild(Cards);
+	Hint = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 16, false, IoAUI::TextDim);
+	Hint->SetJustification(ETextJustify::Center);
+	Panel->AddChildToVerticalBox(Hint)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
 }
 
 void UIoABuildMenuWidget::Refresh()
@@ -109,17 +113,31 @@ void UIoABuildMenuWidget::Refresh()
 		}
 	}
 
-	// Only kits with something to place get a tab; an empty current tab falls back to the first one that has.
+	// Pieces the player knows how to make at a station but has none of: shown dim, with where and what they take.
+	TArray<UIoARecipeData*> ToMake;
+	for (UIoARecipeData* Recipe : Inv->TechTree->Recipes)
+	{
+		const UIoAItemData* Piece = Recipe ? Recipe->Result.Get() : nullptr;
+		const UIoARecipeData* Place = Piece ? Piece->PlaceRecipe.Get() : nullptr;
+		if (Place && Place->Placeable && !Place->Placeable->bBuildFromCrafting && !Recipe->RequiredStation.IsNone()
+			&& Inv->IsRecipeUnlocked(Recipe) && !Carried.Contains(Piece))
+		{
+			ToMake.Add(Recipe);
+		}
+	}
+
+	// Only kits with something to show get a tab; an empty current tab falls back to the first one that has.
 	struct FKitTab
 	{
 		EIoABuildKit Kit;
 		const TCHAR* Label;
 	};
 	const FKitTab KitTabs[] = {{EIoABuildKit::Thatch, TEXT("Palha")}, {EIoABuildKit::Wood, TEXT("Madeira")}, {EIoABuildKit::Other, TEXT("Outros")}};
-	auto HasPieces = [&Buildable, &Carried](EIoABuildKit Kit)
+	auto HasPieces = [&Buildable, &Carried, &ToMake](EIoABuildKit Kit)
 	{
 		return Buildable.ContainsByPredicate([Kit](const UIoARecipeData* R) { return R->Placeable->Kit == Kit; })
-			|| Carried.ContainsByPredicate([Kit](const UIoAItemData* I) { return I->PlaceRecipe->Placeable->Kit == Kit; });
+			|| Carried.ContainsByPredicate([Kit](const UIoAItemData* I) { return I->PlaceRecipe->Placeable->Kit == Kit; })
+			|| ToMake.ContainsByPredicate([Kit](const UIoARecipeData* R) { return R->Result->PlaceRecipe->Placeable->Kit == Kit; });
 	};
 	if (!HasPieces(Tab))
 	{
@@ -178,6 +196,30 @@ void UIoABuildMenuWidget::Refresh()
 		AddCard(Index++, IoAUI::ItemIcon(Item), IoAUI::ItemName(Item), FText::Format(FText::FromString(TEXT("Na mochila: {0}")), FText::AsNumber(Inv->CountItem(Item))), true,
 			Build->GetSelected() == Place, [WeakBuild, WeakRecipe, Close] { if (WeakBuild.IsValid()) WeakBuild->Select(WeakRecipe.Get()); Close(); });
 	}
-	AddCard(Index, IoAUI::ItemIcon(Inv->GetEquipped(EIoAEquipSlot::Hand)), FText::FromString(TEXT("Desmontar")), FText::FromString(TEXT("Devolve metade\ndo material")), true,
+	// Always within sight, before the long list of pieces still to be made.
+	AddCard(Index++, IoAUI::ItemIcon(Inv->GetEquipped(EIoAEquipSlot::Hand)), FText::FromString(TEXT("Desmontar")), FText::FromString(TEXT("Devolve metade\ndo material")), true,
 		Build->IsDemolishing(), [WeakBuild, Close] { if (WeakBuild.IsValid()) WeakBuild->SelectDemolish(); Close(); });
+	Hint->SetVisibility(ESlateVisibility::Collapsed);
+	for (const UIoARecipeData* Recipe : ToMake)
+	{
+		if (Recipe->Result->PlaceRecipe->Placeable->Kit != Tab)
+		{
+			continue;
+		}
+		const FText Station = AIoACraftingStation::NameOf(this, Recipe->RequiredStation);
+		FString Cost = FString::Printf(TEXT("Fazer: %s"), *Station.ToString());
+		for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
+		{
+			Cost += FString::Printf(TEXT("\n%s %d/%d"), *IoAUI::ItemName(Ingredient.Item).ToString(), Inv->CountItem(Ingredient.Item), Ingredient.Count);
+		}
+		if (Hint->GetVisibility() == ESlateVisibility::Collapsed)
+		{
+			Hint->SetText(FText::FromString(TEXT("Peças apagadas: faça primeiro na estação indicada. Depois elas ficam na mochila, prontas para construir.")));
+			Hint->SetColorAndOpacity(IoAUI::TextDim);
+			Hint->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		const FText PieceHint = FText::Format(FText::FromString(TEXT("{0}: faça primeiro na estação {1}")), IoAUI::ItemName(Recipe->Result), Station);
+		AddCard(Index++, IoAUI::ItemIcon(Recipe->Result), IoAUI::ItemName(Recipe->Result), FText::FromString(Cost), false, false,
+			[this, PieceHint] { Hint->SetText(PieceHint); Hint->SetColorAndOpacity(IoAUI::Gold); });
+	}
 }

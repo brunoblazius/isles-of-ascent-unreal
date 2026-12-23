@@ -36,4 +36,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUniformGridPanel> Cards;
+
+	/** Under the cards: where the dim pieces are made. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UTextBlock> Hint;
 };

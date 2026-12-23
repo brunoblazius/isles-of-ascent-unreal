@@ -74,6 +74,13 @@ Tela quase cheia (sobra uma margem de 40 por 22 unidades), com o mesmo quadro do
 - **Animações:** a era entra com fade; o nó cresce um pouco sob o mouse; ao desbloquear, o nó pulsa, os caminhos que saem dele acendem do começo ao fim (0,7 s) e toca `S_Construir` baixinho.
 - **Desempenho:** os nós são montados só ao trocar de era; quando o inventário muda, só os estados, os pontos e as conexões são atualizados. Os nós não têm Tick; só a área da árvore anima, e só enquanto algo está se mexendo.
 
+## Construção (martelo, botão direito)
+
+- Abas **Palha**, **Madeira** e **Outros**. Uma aba só some quando não há nada dela desbloqueado nem na mochila.
+- Peças da mochila e construções com material aparecem claras: um clique escolhe a peça para colocar.
+- Peças desbloqueadas que são feitas numa estação (o kit de madeira, na Bancada de Carpintaria) aparecem **apagadas** enquanto não há nenhuma na mochila, com a estação e os materiais. Clicar nelas só mostra, no rodapé do painel, onde fazer.
+- **Desmontar** vem antes das peças apagadas, para ficar sempre à vista.
+
 ## Código
 
 | Arquivo | Papel |
