@@ -84,7 +84,7 @@ namespace
 
 	FText RecipeName(const UIoARecipeData* Recipe)
 	{
-		return Recipe && Recipe->Result ? IoAUI::ItemName(Recipe->Result) : FText::GetEmpty();
+		return Recipe && Recipe->Result ? Recipe->GetRecipeName() : FText::GetEmpty();
 	}
 
 	/** Polyline with rounded corners (quadratic arcs of up to CornerRadius). */

@@ -177,7 +177,7 @@ void UIoACraftingWidget::Refresh()
 		Cast<UButtonSlot>(Button->SetContent(Row))->SetHorizontalAlignment(HAlign_Fill);
 		Row->AddChildToHorizontalBox(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Recipe->Result), 64.f))->SetVerticalAlignment(VAlign_Center);
 		const bool bHasAll = Inv->MaxCraftable(Recipe) > 0;
-		UTextBlock* Name = IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Recipe->Result), 20, true, bHasAll || bIsSelected ? IoAUI::Text : IoAUI::TextDim);
+		UTextBlock* Name = IoAUI::MakeText(WidgetTree, Recipe->GetRecipeName(), 20, true, bHasAll || bIsSelected ? IoAUI::Text : IoAUI::TextDim);
 		Name->SetAutoWrapText(true);
 		UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(Name);
 		NameSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
@@ -219,7 +219,7 @@ void UIoACraftingWidget::BuildDetail(UIoARecipeData* Recipe)
 	const int32 Most = FMath::Clamp(Inv->MaxCraftable(Recipe), 1, 99);
 	Quantity = bPlace ? 1 : FMath::Clamp(Quantity, 1, Most);
 
-	FString TitleString = IoAUI::ItemName(Recipe->Result).ToString();
+	FString TitleString = Recipe->GetRecipeName().ToString();
 	if (Recipe->ResultCount > 1)
 	{
 		TitleString += FString::Printf(TEXT("  ×%d"), Recipe->ResultCount);

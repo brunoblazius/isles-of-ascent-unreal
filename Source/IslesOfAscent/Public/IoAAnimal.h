@@ -12,10 +12,10 @@ class UMaterialInterface;
 DECLARE_MULTICAST_DELEGATE_OneParam(FIoAAnimalDied, class AIoAAnimal*);
 
 /**
- * A wild animal (boar). The server runs a small routine: wander around its home and stop to rest or eat, run from
+ * A wild animal (boar, jungle fowl). The server runs a small routine: wander around its home and stop to rest or eat, run from
  * players who come close, and when hurt either flee or charge and gore. Every machine picks the looping animation
  * from the speed (idle/eat, walk, run); attacks, hits and the death play once on all of them.
- * Dead, it stays as a carcass: E skins it for its loot. Animals are not saved; a spawner keeps the island stocked.
+ * A bird also takes off in short, low flights while it flees. Dead, it stays as a carcass: E skins it for its loot. Animals are not saved; a spawner keeps the island stocked.
  */
 UCLASS()
 class ISLESOFASCENT_API AIoAAnimal : public ACharacter
@@ -30,6 +30,14 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Animal", meta = (ClampMin = 1))
 	float MaxHealth = 100.f;
+
+	/** What E does to its carcass, on the prompt ("Esfolar", "Depenar"). */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal")
+	FText ButcherVerb = FText::FromString(TEXT("Esfolar"));
+
+	/** Told after the name once that is done ("esfolado", "depenada"). */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal")
+	FText ButcheredWord = FText::FromString(TEXT("esfolado"));
 
 	/** What skinning the carcass gives. */
 	UPROPERTY(EditDefaultsOnly, Category = "Animal")
@@ -69,6 +77,19 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Behaviour", meta = (ClampMin = 0, ClampMax = 1))
 	float FleeHealthFraction = 0.25f;
 
+	/** Upward speed (cm/s) of the short flights it takes while fleeing. 0 = it only runs. How long and high they are
+	    also depends on the movement component's gravity scale. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Flight", meta = (ClampMin = 0))
+	float FlutterLift = 0.f;
+
+	/** Forward speed of those flights. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Flight")
+	float FlutterSpeed = 500.f;
+
+	/** Seconds on the ground between two flights. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Flight")
+	float FlutterRest = 1.6f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Attack")
 	float AttackRange = 170.f;
 
@@ -100,6 +121,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Animation")
 	TObjectPtr<UAnimSequence> AttackAnim;
+
+	/** Loops while it is in the air (birds). */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Animation")
+	TObjectPtr<UAnimSequence> FlyAnim;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Animation")
 	TObjectPtr<UAnimSequence> HitAnim;
@@ -166,6 +191,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void Landed(const FHitResult& Hit) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 private:
@@ -187,6 +213,8 @@ private:
 	void Attack(AActor* Victim);
 	void Die();
 	void MoveTowards(const FVector& Point, float Speed);
+	/** Takes off towards Away if it can fly, is rested and would come down on good ground. */
+	void TryFlutter(const FVector& Away);
 	AActor* NearestPlayer(float Range) const;
 	bool IsGoodGround(const FVector& Point, FVector& OutGround) const;
 	void UpdateAnimation();
@@ -227,6 +255,7 @@ private:
 	float AngryUntil = 0.f;
 	float LastAttackTime = -100.f;
 	float NextLookTime = 0.f;
+	float NextFlutterTime = 0.f;
 	TWeakObjectPtr<AActor> Threat;
 
 	/** Local animation state. */

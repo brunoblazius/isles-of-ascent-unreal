@@ -62,6 +62,11 @@ void AIoAAnimal::Tick(float DeltaSeconds)
 void AIoAAnimal::ThinkServer(float DeltaSeconds)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (FlutterLift > 0.f && GetCharacterMovement()->IsFalling())
+	{
+		// In the air: it glides on until it lands.
+		return;
+	}
 	if (Now < OneShotUntil)
 	{
 		// Mid attack or flinch: stand.
@@ -137,6 +142,7 @@ void AIoAAnimal::ThinkServer(float DeltaSeconds)
 				Away = (Away + (Home - GetActorLocation()).GetSafeNormal2D() * 1.5f).GetSafeNormal2D();
 			}
 			MoveTowards(GetActorLocation() + Away * 500.f, RunSpeed);
+			TryFlutter(Away);
 		}
 		break;
 	case EMood::Warn:
@@ -218,6 +224,37 @@ void AIoAAnimal::MoveTowards(const FVector& Point, float Speed)
 	if (!Direction.IsNearlyZero())
 	{
 		AddMovementInput(Direction);
+	}
+}
+
+void AIoAAnimal::TryFlutter(const FVector& Away)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Gravity = -GetCharacterMovement()->GetGravityZ();
+	if (FlutterLift <= 0.f || Now < NextFlutterTime || Gravity <= 0.f || Away.IsNearlyZero())
+	{
+		return;
+	}
+	// Never out over the sea or down a cliff.
+	const float AirTime = 2.f * FlutterLift / Gravity;
+	FVector Ground;
+	if (!IsGoodGround(GetActorLocation() + Away * FlutterSpeed * AirTime, Ground) || FMath::Abs(Ground.Z - GetActorLocation().Z) > 400.f)
+	{
+		NextFlutterTime = Now + 0.4f;
+		return;
+	}
+	SetActorRotation(Away.Rotation());
+	LaunchCharacter(Away * FlutterSpeed + FVector(0.f, 0.f, FlutterLift), true, true);
+	NextFlutterTime = Now + AirTime + FlutterRest;
+}
+
+void AIoAAnimal::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (bDead)
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->DisableMovement();
 	}
 }
 
@@ -332,7 +369,10 @@ void AIoAAnimal::Die()
 	bDead = true;
 	bEating = false;
 	GetCharacterMovement()->StopMovementImmediately();
-	GetCharacterMovement()->DisableMovement();
+	if (!GetCharacterMovement()->IsFalling())
+	{
+		GetCharacterMovement()->DisableMovement();
+	}
 	// Players walk over the carcass.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	OnRep_Dead();
@@ -342,6 +382,11 @@ void AIoAAnimal::Die()
 
 void AIoAAnimal::OnRep_Dead()
 {
+	if (bDead)
+	{
+		// Shot in the air, it drops (Landed stops it); it does not glide.
+		GetCharacterMovement()->GravityScale = 1.f;
+	}
 	if (bDead && DeathAnim)
 	{
 		// Stays on the last frame (lying on its side).
@@ -361,7 +406,7 @@ bool AIoAAnimal::Skin(UIoAInventoryComponent* Inventory)
 	{
 		if (Stack.Item && Stack.Count > 0)
 		{
-			Inventory->AddItem(Stack.Item, Stack.Count);
+			Inventory->AddItemOrDrop(Stack.Item, Stack.Count);
 		}
 	}
 	Destroy();
@@ -428,7 +473,7 @@ void AIoAAnimal::UpdateAnimation()
 		return;
 	}
 	const float Speed = GetVelocity().Size2D();
-	UAnimSequence* Want = Speed > WalkSpeed * 1.4f ? RunAnim.Get() : Speed > 15.f ? WalkAnim.Get() : (bEating && EatAnim ? EatAnim.Get() : IdleAnim.Get());
+	UAnimSequence* Want = FlyAnim && GetCharacterMovement()->IsFalling() ? FlyAnim.Get() : Speed > WalkSpeed * 1.4f ? RunAnim.Get() : Speed > 15.f ? WalkAnim.Get() : (bEating && EatAnim ? EatAnim.Get() : IdleAnim.Get());
 	if (Want && Want != CurrentLoop)
 	{
 		GetMesh()->PlayAnimation(Want, true);

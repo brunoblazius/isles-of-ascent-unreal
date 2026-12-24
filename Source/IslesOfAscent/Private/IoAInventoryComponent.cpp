@@ -902,6 +902,16 @@ int32 UIoAInventoryComponent::AddItem(UIoAItemData* Item, int32 Count)
 	return ToAdd;
 }
 
+void UIoAInventoryComponent::AddItemOrDrop(UIoAItemData* Item, int32 Count)
+{
+	const int32 Left = Count - AddItem(Item, Count);
+	if (GetOwner()->HasAuthority() && Item && Left > 0)
+	{
+		AIoADroppedItem::Throw(GetOwner(), Item, Left);
+		Client_Notice(FText::Format(FText::FromString(TEXT("Mochila cheia: {0} ficou no chão")), Item->DisplayName));
+	}
+}
+
 bool UIoAInventoryComponent::RemoveItem(UIoAItemData* Item, int32 Count)
 {
 	if (!GetOwner()->HasAuthority() || !Item || Count <= 0 || CountItem(Item) < Count)
@@ -1184,7 +1194,7 @@ void UIoAInventoryComponent::Server_UseTool_Implementation()
 	{
 		if (const AIoAAnimal* Carcass = AnimalInReach(true, InteractRange + 80.f))
 		{
-			Client_Notice(FText::Format(FText::FromString(TEXT("Aperte E para esfolar o {0}")), Carcass->GetDisplayName()));
+			Client_Notice(FText::Format(FText::FromString(TEXT("Aperte E: {0} {1}")), Carcass->ButcherVerb, Carcass->GetDisplayName()));
 			return;
 		}
 	}
@@ -2464,6 +2474,7 @@ void UIoAInventoryComponent::Server_Skin_Implementation(AIoAAnimal* Animal)
 		return;
 	}
 	const FText Name = Animal->GetDisplayName();
+	const FText Done = Animal->ButcheredWord;
 	// Whole arrows still in the carcass come back with the skinning.
 	TArray<AActor*> Attached;
 	Animal->GetAttachedActors(Attached);
@@ -2475,16 +2486,14 @@ void UIoAInventoryComponent::Server_Skin_Implementation(AIoAAnimal* Animal)
 			Arrows.Add(Arrow);
 		}
 	}
+	// Said first: a full bag has its own notice, which must be the one that stays.
+	Client_Notice(FText::Format(FText::FromString(TEXT("{0} {1}")), Name, Done));
 	if (Animal->Skin(this))
 	{
 		AddKnowledge(PointsPerHarvest);
-		Client_Notice(FText::Format(FText::FromString(TEXT("{0} esfolado")), Name));
 		for (AIoAArrow* Arrow : Arrows)
 		{
-			if (UIoAItemData* Ammo = Arrow->GetAmmo(); Ammo && AddItem(Ammo, 1) > 0)
-			{
-				Client_ItemGained(Ammo, 1);
-			}
+			AddItemOrDrop(Arrow->GetAmmo(), 1);
 			Arrow->Destroy();
 		}
 	}

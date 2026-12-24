@@ -427,7 +427,7 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (const AIoAAnimal* Carcass = Inv && !bPanelOpen ? Inv->AnimalInReach(true, Inv->InteractRange + 80.f) : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(TEXT("Esfolar {0}")), Carcass->GetDisplayName()));
+		PromptText->SetText(FText::Format(FText::FromString(TEXT("{0} {1}")), Carcass->ButcherVerb, Carcass->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

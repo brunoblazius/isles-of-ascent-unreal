@@ -37,6 +37,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe", meta = (ClampMin = 1))
 	int32 ResultCount = 1;
 
+	/** Name on the crafting and tech tree screens when another recipe gives the same item. Empty = the item's name. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe")
+	FText RecipeName;
+
+	FText GetRecipeName() const { return !RecipeName.IsEmpty() ? RecipeName : Result ? Result->DisplayName : FText::GetEmpty(); }
+
 	/** Set for construction recipes: built with the hammer instead of crafted with B. The Result item only names it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recipe")
 	TObjectPtr<UIoAPlaceableData> Placeable = nullptr;

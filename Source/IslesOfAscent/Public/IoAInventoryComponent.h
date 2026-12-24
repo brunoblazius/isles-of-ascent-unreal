@@ -109,6 +109,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Inventory")
 	int32 AddItem(UIoAItemData* Item, int32 Count);
 
+	/** Server: like AddItem, but what does not fit falls to the ground in front of the player instead of being lost. */
+	void AddItemOrDrop(UIoAItemData* Item, int32 Count);
+
 	/** Server only. Removes Count or nothing. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Inventory")
 	bool RemoveItem(UIoAItemData* Item, int32 Count);
