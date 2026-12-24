@@ -113,6 +113,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equip", meta = (EditCondition = "EquipSlot != EIoAEquipSlot::None"))
 	bool bHidesTorsoSkin = false;
 
+	/** Armour: share (0..1) of a blow's damage this piece stops while worn. Pieces add up; falls, drowning, hunger and thirst ignore it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equip", meta = (EditCondition = "EquipSlot != EIoAEquipSlot::None", ClampMin = 0, ClampMax = 1))
+	float BlowProtection = 0.f;
+
 	/** Mesh held in the right hand while a Hand-slot item is equipped. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	TObjectPtr<UStaticMesh> HeldMesh = nullptr;

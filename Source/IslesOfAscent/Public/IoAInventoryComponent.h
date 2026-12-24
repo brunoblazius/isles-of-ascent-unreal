@@ -92,6 +92,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	UIoAItemData* GetEquipped(EIoAEquipSlot Slot) const;
 
+	/** Share (0..1) of a blow's damage stopped by everything worn, never more than MaxBlowProtection. */
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	float GetBlowProtection() const;
+
+	/** Armour never stops more than this share of a blow. */
+	UPROPERTY(EditAnywhere, Category = "Inventory", meta = (ClampMin = 0, ClampMax = 1))
+	float MaxBlowProtection = 0.8f;
+
 	static constexpr int32 HotbarSize = 7;
 
 	/** Quick-access bar (keys 1-7): references to items in the bag, null where empty. */

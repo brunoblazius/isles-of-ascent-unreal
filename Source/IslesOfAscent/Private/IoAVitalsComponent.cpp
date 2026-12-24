@@ -223,12 +223,13 @@ void UIoAVitalsComponent::TakeBlow(float Amount, const AActor* Attacker)
 	{
 		return;
 	}
-	ApplyDamage(Amount);
+	UIoAInventoryComponent* Inv = GetOwner()->FindComponentByClass<UIoAInventoryComponent>();
+	ApplyDamage(Amount * (1.f - (Inv ? Inv->GetBlowProtection() : 0.f)));
 	if (bDead)
 	{
 		return;
 	}
-	if (UIoAInventoryComponent* Inv = GetOwner()->FindComponentByClass<UIoAInventoryComponent>())
+	if (Inv)
 	{
 		Inv->CancelAttack(HitStun);
 	}

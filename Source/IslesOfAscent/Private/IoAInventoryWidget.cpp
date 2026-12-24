@@ -61,7 +61,9 @@ void UIoAInventoryWidget::BuildTree()
 	// Equipment around the character
 	UVerticalBox* GearBox = WidgetTree->ConstructWidget<UVerticalBox>();
 	Columns->AddChildToHorizontalBox(GearBox)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	GearBox->AddChildToVerticalBox(IoAUI::MakeSectionHeader(WidgetTree, TEXT("Equipamento"), FText::FromString(TEXT("Equipamento"))));
+	UTextBlock* GearCount = nullptr;
+	GearBox->AddChildToVerticalBox(IoAUI::MakeSectionHeader(WidgetTree, TEXT("Equipamento"), FText::FromString(TEXT("Equipamento")), &GearCount));
+	ProtectionCaption = GearCount;
 	UHorizontalBox* GearRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	UVerticalBoxSlot* GearRowSlot = GearBox->AddChildToVerticalBox(GearRow);
 	GearRowSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -191,6 +193,10 @@ void UIoAInventoryWidget::Refresh()
 	BagCaption->SetText(FText::Format(FText::FromString(TEXT("{0} / {1}")), FText::AsNumber(Items.Num()), FText::AsNumber(Inv->MaxSlots)));
 	BagCaption->SetColorAndOpacity(FSlateColor(Items.Num() >= Inv->MaxSlots ? IoAUI::Warning : IoAUI::TextDim));
 
+	if (ProtectionCaption)
+	{
+		ProtectionCaption->SetText(FText::FromString(FString::Printf(TEXT("Proteção %d%%"), FMath::RoundToInt(Inv->GetBlowProtection() * 100.f))));
+	}
 	FillEquipColumn(LeftSlots, {EIoAEquipSlot::Head, EIoAEquipSlot::Hands, EIoAEquipSlot::Legs});
 	FillEquipColumn(RightSlots, {EIoAEquipSlot::Torso, EIoAEquipSlot::Belt, EIoAEquipSlot::Feet, EIoAEquipSlot::Hand});
 }

@@ -902,6 +902,16 @@ int32 UIoAInventoryComponent::AddItem(UIoAItemData* Item, int32 Count)
 	return ToAdd;
 }
 
+float UIoAInventoryComponent::GetBlowProtection() const
+{
+	float Total = 0.f;
+	for (const TObjectPtr<UIoAItemData>& Worn : Equipped)
+	{
+		Total += Worn ? Worn->BlowProtection : 0.f;
+	}
+	return FMath::Clamp(Total, 0.f, MaxBlowProtection);
+}
+
 void UIoAInventoryComponent::AddItemOrDrop(UIoAItemData* Item, int32 Count)
 {
 	const int32 Left = Count - AddItem(Item, Count);

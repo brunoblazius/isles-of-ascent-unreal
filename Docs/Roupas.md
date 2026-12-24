@@ -116,3 +116,18 @@ ligado). Sem essa opção o corpo aparece cinza assim que um morph `Fit_*` é ap
 ## Provador experimental do Kai
 
 O [estado da Rev9 e o roteiro de teste](Kai_Rev9.md) descrevem a cena isolada, as correções das peças e as etapas que faltam para integrar o Kai à movimentação do jogo.
+
+## Armadura (24/12/2026)
+A roupa de couro diminui o dano dos **golpes** (animais). Queda, afogamento, fome e sede não mudam. A de pano não protege de golpes: fica para o frio.
+
+| Peça | Proteção |
+|---|---|
+| Colete de Couro | 9% |
+| Calça de Couro | 5% |
+| Botas de Couro | 3% |
+| Braçadeiras de Couro | 3% |
+| **Completa** | **20%** |
+
+- As peças somam. O golpe do javali cai de 15 para 12: com 100 de vida, a morte passa do 7º para o 9º golpe.
+- Aparece na dica do item, no cartão da árvore de evolução e, somada, ao lado de "Equipamento" no inventário.
+- Valor por item: `BlowProtection` em `UIoAItemData` (0 a 1). Soma e teto (80%): `GetBlowProtection` e `MaxBlowProtection` em `UIoAInventoryComponent`. Aplicada no servidor em `UIoAVitalsComponent::TakeBlow`.

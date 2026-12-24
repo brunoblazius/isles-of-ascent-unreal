@@ -50,6 +50,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> BagCaption;
 
+	/** Total armour of what is worn, beside "Equipamento". */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ProtectionCaption;
+
 	void FillEquipColumn(UVerticalBox* Column, const TArray<EIoAEquipSlot>& Slots);
 
 	UPROPERTY(Transient)
