@@ -10,6 +10,7 @@
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SizeBox.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -21,6 +22,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IoABuildComponent.h"
+#include "IoADayCycle.h"
 #include "IoAInventoryComponent.h"
 #include "IoARecipeData.h"
 #include "IoAUIStyle.h"
@@ -195,7 +197,8 @@ void UIoAInventoryWidget::Refresh()
 
 	if (ProtectionCaption)
 	{
-		ProtectionCaption->SetText(FText::FromString(FString::Printf(TEXT("Proteção %d%%"), FMath::RoundToInt(Inv->GetBlowProtection() * 100.f))));
+		ProtectionCaption->SetText(FText::FromString(FString::Printf(TEXT("Golpes %d%% · Frio %d%%"),
+			FMath::RoundToInt(Inv->GetBlowProtection() * 100.f), FMath::RoundToInt(Inv->GetColdProtection() * 100.f))));
 	}
 	FillEquipColumn(LeftSlots, {EIoAEquipSlot::Head, EIoAEquipSlot::Hands, EIoAEquipSlot::Legs});
 	FillEquipColumn(RightSlots, {EIoAEquipSlot::Torso, EIoAEquipSlot::Belt, EIoAEquipSlot::Feet, EIoAEquipSlot::Hand});
@@ -292,6 +295,20 @@ void UIoAInventoryWidget::StartPreview()
 		}
 	}
 	PreviewCapture->RegisterComponent();
+
+	const AIoADayCycle* Day = AIoADayCycle::Get(this);
+	if (const float Night = Day ? Day->GetNightAmount() : 0.f; Night > 0.05f)
+	{
+		PreviewLight = NewObject<UPointLightComponent>(Owner, TEXT("InventoryPreviewLight"));
+		PreviewLight->SetupAttachment(Owner->GetRootComponent());
+		PreviewLight->SetRelativeLocation(FVector(230.f, -110.f, 90.f));
+		PreviewLight->SetIntensityUnits(ELightUnits::Candelas);
+		PreviewLight->SetIntensity(15.f * Night);
+		PreviewLight->SetLightColor(FLinearColor(1.f, 0.93f, 0.82f));
+		PreviewLight->SetAttenuationRadius(500.f);
+		PreviewLight->SetCastShadows(false);
+		PreviewLight->RegisterComponent();
+	}
 }
 
 void UIoAInventoryWidget::StopPreview()
@@ -300,5 +317,10 @@ void UIoAInventoryWidget::StopPreview()
 	{
 		PreviewCapture->DestroyComponent();
 		PreviewCapture = nullptr;
+	}
+	if (PreviewLight)
+	{
+		PreviewLight->DestroyComponent();
+		PreviewLight = nullptr;
 	}
 }

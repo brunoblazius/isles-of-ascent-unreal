@@ -1,4 +1,5 @@
 #include "IoAWeather.h"
+#include "IoADayCycle.h"
 #include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -178,6 +179,15 @@ bool AIoAWeather::IsSheltered(const FVector& Location, const AActor* Ignore) con
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(IoARainShelter), false, Ignore);
 	FHitResult Hit;
 	return GetWorld()->LineTraceSingleByObjectType(Hit, Location, Location + FVector(0.f, 0.f, 2500.f), SolidObjects(), Params);
+}
+
+bool AIoAWeather::IsUnderRoof(const FVector& Location, const AActor* Ignore) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IoARoof), false, Ignore);
+	FHitResult Hit;
+	// Trees and rocks are scattered as instances; what is built stands on its own.
+	return GetWorld()->LineTraceSingleByObjectType(Hit, Location, Location + FVector(0.f, 0.f, 1200.f), SolidObjects(), Params)
+		&& !Cast<UInstancedStaticMeshComponent>(Hit.GetComponent());
 }
 
 void AIoAWeather::SetRaining(bool bRain)
@@ -527,6 +537,7 @@ void AIoAWeather::FindSky()
 	{
 		Fog = It->GetComponent();
 		BaseFog = Fog.IsValid() ? Fog->FogDensity : 0.f;
+		BaseFogGlow = Fog.IsValid() ? Fog->FogInscatteringLuminance : FLinearColor::Black;
 		break;
 	}
 	for (TActorIterator<AVolumetricCloud> It(GetWorld()); It; ++It)
@@ -547,22 +558,28 @@ void AIoAWeather::FindSky()
 void AIoAWeather::UpdateSky()
 {
 	const float A = FMath::SmoothStep(0.f, 1.f, RainAmount);
-	if (FMath::Abs(A - AppliedSkyAmount) < 0.002f)
+	const AIoADayCycle* Day = AIoADayCycle::Get(this);
+	const float Night = Day ? Day->GetNightAmount() : 0.f;
+	const float SunNow = Day ? Day->GetLightIntensity(BaseSun) : BaseSun;
+	if (FMath::Abs(A - AppliedSkyAmount) < 0.002f && FMath::Abs(Night - AppliedNight) < 0.002f && FMath::Abs(SunNow - AppliedSun) < 0.002f)
 	{
 		return;
 	}
 	AppliedSkyAmount = A;
+	AppliedNight = Night;
+	AppliedSun = SunNow;
 	if (Sun.IsValid())
 	{
-		Sun->SetIntensity(BaseSun * FMath::Lerp(1.f, RainSunScale, A));
+		Sun->SetIntensity(SunNow * FMath::Lerp(1.f, RainSunScale, A));
 	}
 	if (SkyLight.IsValid())
 	{
-		SkyLight->SetIntensity(BaseSkyLight * FMath::Lerp(1.f, RainSkyLightScale, A) * (1.f + FlashSkyLight * AppliedFlash));
+		SkyLight->SetIntensity(BaseSkyLight * FMath::Lerp(1.f, Day ? Day->NightSkyLightScale : 1.f, Night) * FMath::Lerp(1.f, RainSkyLightScale, A) * (1.f + FlashSkyLight * AppliedFlash));
 	}
 	if (Fog.IsValid())
 	{
 		Fog->SetFogDensity(BaseFog * FMath::Lerp(1.f, RainFogScale, A));
+		Fog->SetFogInscatteringColor(BaseFogGlow * FMath::Lerp(1.f, Day ? Day->NightFogGlow : 1.f, Night));
 	}
 	if (CloudMID)
 	{

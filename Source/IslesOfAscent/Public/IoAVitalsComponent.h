@@ -8,6 +8,19 @@ class AIoABed;
 class UAnimMontage;
 class UIoADeathWidget;
 
+/** What the weather is doing to the player's warmth, for the HUD. */
+UENUM(BlueprintType)
+enum class EIoAChill : uint8
+{
+	None,
+	/** Losing warmth. */
+	Cold,
+	/** Losing warmth, slower: under a roof. */
+	Roof,
+	/** Beside a campfire. */
+	Fire
+};
+
 /**
  * Health and breath of a player character. The server applies the hazards (a hard landing hurts by impact speed,
  * staying under water drains breath, then health) and decides death; the owner gets a "Você morreu" screen
@@ -85,6 +98,56 @@ public:
 	/** Server: hunger loaded from the player's save (below 0 = full). */
 	void RestoreHunger(float Value);
 
+	/** 100 = warm, 0 = freezing. */
+	UFUNCTION(BlueprintPure, Category = "Vitals")
+	float GetWarmth() const { return Warmth; }
+
+	/** 0 = dry, 1 = soaked. */
+	UFUNCTION(BlueprintPure, Category = "Vitals")
+	float GetWetness() const { return Wetness; }
+
+	UFUNCTION(BlueprintPure, Category = "Vitals")
+	EIoAChill GetChill() const { return Chill; }
+
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 1))
+	float MaxWarmth = 100.f;
+
+	/** Minutes from warm to freezing on a dry night, in the open, with nothing on. Being wet at night or in the rain counts as much again. */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 0.1))
+	float ColdMinutes = 3.f;
+
+	/** Share of the cold that still gets in under a roof. */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 0, ClampMax = 1))
+	float RoofCold = 0.4f;
+
+	/** Seconds from freezing to warm in mild weather and beside a campfire. */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 1))
+	float WarmSeconds = 120.f;
+
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 1))
+	float FireWarmSeconds = 45.f;
+
+	/** How near a campfire warms (cm). */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold")
+	float FireRadius = 500.f;
+
+	/** Seconds to get soaked in full rain, to dry off, and to dry beside a campfire. */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 1))
+	float SoakSeconds = 25.f;
+
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 1))
+	float DrySeconds = 90.f;
+
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold", meta = (ClampMin = 1))
+	float FireDrySeconds = 20.f;
+
+	/** Health lost per second while freezing (and no regeneration). */
+	UPROPERTY(EditAnywhere, Category = "Vitals|Cold")
+	float ColdDamagePerSecond = 0.5f;
+
+	/** Server: warmth loaded from the player's save (below 0 = warm). */
+	void RestoreWarmth(float Value);
+
 	/** Server: this bed becomes where the player wakes up after dying (saved with the world). */
 	void SetBed(const FVector& Location);
 
@@ -136,6 +199,8 @@ private:
 	void Multicast_Flinch(FVector Push);
 
 	void Die();
+	/** Server: gets wet or dry, colder or warmer. */
+	void UpdateWarmth(float DeltaTime);
 	bool HeadUnderwater() const;
 
 	UPROPERTY(Replicated)
@@ -150,6 +215,21 @@ private:
 	/** 100 = well fed, 0 = starving. */
 	UPROPERTY(Replicated)
 	float Hunger = 100.f;
+
+	UPROPERTY(Replicated)
+	float Warmth = 100.f;
+
+	UPROPERTY(Replicated)
+	float Wetness = 0.f;
+
+	UPROPERTY(Replicated)
+	EIoAChill Chill = EIoAChill::None;
+
+	/** Looked up twice a second (server). */
+	float NextProbe = 0.f;
+	bool bNearFire = false;
+	bool bRoof = false;
+	bool bRainedOn = false;
 
 	UPROPERTY(Replicated)
 	bool bUnderwater = false;

@@ -90,3 +90,33 @@
 - Nível de água visível no barril do coletor.
 - Gotas na água e respingos no chão; chão molhado (brilho).
 - Raio que cai em terra (fogo, dano); animação de beber.
+
+## Dia e noite
+
+`AIoADayCycle` (um por mapa, ator `IoADayCycle`) move o sol e mantém o relógio do mundo.
+
+- Um dia dura **30 minutos**: 22 de luz (6h às 18h) e 8 de noite (`DayMinutes`, `NightMinutes`). Um mundo novo, ou um save antigo, começa às 9h do dia 1.
+- O relógio usa o tempo do servidor, então todos veem a mesma hora. Ele é salvo com o mundo (`UIoASaveGame::Clock`).
+- A mesma luz direcional faz o sol e a lua: troca abaixo do horizonte, quando está apagada. O brilho dela, do céu e da neblina é aplicado pelo `AIoAWeather`, que mistura a chuva.
+- As estrelas são o material aditivo `VFX/Ceu/M_Ceu_Estrelas` na esfera `StarDome`. Ele não recebe neblina (um céu opaco ficaria escondido por ela) e some atrás das nuvens e na chuva.
+- O sol anda em passos de 0,1° (`LightStep`): com 0,05° o custo medido foi de cerca de 0,6 ms por quadro.
+- Teste (servidor): `IoA.Time 21.5` avança até essa hora.
+
+## Frio
+
+Fica em `UIoAVitalsComponent` (servidor), na barra **Calor** do HUD.
+
+| Situação | Barra cheia dura |
+|---|---|
+| Noite, sem roupa | 3 min |
+| Noite, com pano completo (50%) | 6 min |
+| Noite, com couro completo (35%) | 4 min 37 s |
+| Noite, molhado e sem roupa | 90 s |
+| Dia de chuva, molhado e sem roupa | 3 min |
+
+- **Teto** construído: o frio cai para 40%. Árvore protege da chuva, mas não do frio.
+- **Fogueira** a até 5 m: aquece tudo em 45 s e seca em 20 s.
+- **Dia sem chuva:** aquece em 2 min, mesmo molhado.
+- **Molhado:** cerca de 25 s de chuva forte ou 2 s nadando; seca em 90 s.
+- **Barra zerada:** a vida não se recupera e cai 0,5 por segundo.
+- O calor é salvo por jogador. Teste (servidor): `IoA.Warmth 20`.

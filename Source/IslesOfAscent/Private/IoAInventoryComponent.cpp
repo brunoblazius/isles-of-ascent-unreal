@@ -206,6 +206,7 @@ void UIoAInventoryComponent::ApplyCharacter(const FString& Id, const FIoAPlayerS
 			Vitals->RestoreBed(Here->bHasBed, Here->BedLocation);
 			Vitals->RestoreThirst(Here->Thirst);
 			Vitals->RestoreHunger(Here->Hunger);
+			Vitals->RestoreWarmth(Here->Warmth);
 		}
 	}
 	else
@@ -910,6 +911,16 @@ float UIoAInventoryComponent::GetBlowProtection() const
 		Total += Worn ? Worn->BlowProtection : 0.f;
 	}
 	return FMath::Clamp(Total, 0.f, MaxBlowProtection);
+}
+
+float UIoAInventoryComponent::GetColdProtection() const
+{
+	float Total = 0.f;
+	for (const TObjectPtr<UIoAItemData>& Worn : Equipped)
+	{
+		Total += Worn ? Worn->ColdProtection : 0.f;
+	}
+	return FMath::Clamp(Total, 0.f, MaxColdProtection);
 }
 
 void UIoAInventoryComponent::AddItemOrDrop(UIoAItemData* Item, int32 Count)
@@ -2075,6 +2086,7 @@ void UIoAInventoryComponent::WriteSave(FIoAPlayerSave& Out) const
 		Out.BedLocation = Vitals->GetBedLocation();
 		Out.Thirst = Vitals->GetThirst();
 		Out.Hunger = Vitals->GetHunger();
+		Out.Warmth = Vitals->GetWarmth();
 	}
 	for (const FIoAItemStack& Stack : Items)
 	{

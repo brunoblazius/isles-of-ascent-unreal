@@ -86,6 +86,17 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<class UProgressBar> HungerBar;
 
+	UPROPERTY(Transient)
+	TObjectPtr<class UProgressBar> WarmthBar;
+
+	/** Day and hour, above the bars. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ClockText;
+
+	/** What the cold is doing ("Com frio", "Aquecendo na fogueira"...). */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ChillText;
+
 	/** "Chovendo" / "Abrigado da chuva" above the health bar while it rains. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> WeatherText;

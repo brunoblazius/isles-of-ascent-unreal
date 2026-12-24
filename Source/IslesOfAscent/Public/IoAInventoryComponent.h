@@ -100,6 +100,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Inventory", meta = (ClampMin = 0, ClampMax = 1))
 	float MaxBlowProtection = 0.8f;
 
+	/** Share (0..1) of the cold kept off by everything worn, never more than MaxColdProtection. */
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	float GetColdProtection() const;
+
+	UPROPERTY(EditAnywhere, Category = "Inventory", meta = (ClampMin = 0, ClampMax = 1))
+	float MaxColdProtection = 0.8f;
+
 	static constexpr int32 HotbarSize = 7;
 
 	/** Quick-access bar (keys 1-7): references to items in the bag, null where empty. */

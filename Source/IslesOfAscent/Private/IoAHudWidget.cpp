@@ -29,6 +29,7 @@
 #include "IoASaveFiles.h"
 #include "IoAUIStyle.h"
 #include "IoAWeather.h"
+#include "IoADayCycle.h"
 #include "IoARainCollector.h"
 #include "IoATannery.h"
 #include "IoAStorageComponent.h"
@@ -134,6 +135,11 @@ void UIoAHudWidget::BuildTree()
 		Vitals->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 3.f));
 		return Row;
 	};
+	ClockText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 14, true, IoAUI::TextDim);
+	Vitals->AddChildToVerticalBox(ClockText)->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
+	ChillText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 14, true, IoAUI::Text);
+	ChillText->SetVisibility(ESlateVisibility::Collapsed);
+	Vitals->AddChildToVerticalBox(ChillText)->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
 	WeatherText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 14, true, IoAUI::Text);
 	WeatherText->SetVisibility(ESlateVisibility::Collapsed);
 	Vitals->AddChildToVerticalBox(WeatherText)->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
@@ -146,6 +152,9 @@ void UIoAHudWidget::BuildTree()
 	UProgressBar* ThirstOut = nullptr;
 	Bar(TEXT("Sede"), FLinearColor(0.2f, 0.72f, 0.8f, 1.f), ThirstOut);
 	ThirstBar = ThirstOut;
+	UProgressBar* WarmthOut = nullptr;
+	Bar(TEXT("Calor"), FLinearColor(0.95f, 0.7f, 0.15f, 1.f), WarmthOut);
+	WarmthBar = WarmthOut;
 	BreathRow = Bar(TEXT("Fôlego"), FLinearColor(0.2f, 0.55f, 0.95f, 1.f), BreathOut);
 	HealthBar = HealthOut;
 	BreathBar = BreathOut;
@@ -226,8 +235,32 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		BreathBar->SetPercent(Vitals->GetBreath() / Vitals->MaxBreath);
 		ThirstBar->SetPercent(Vitals->GetThirst() / Vitals->MaxThirst);
 		HungerBar->SetPercent(Vitals->GetHunger() / Vitals->MaxHunger);
+		const float Warm = Vitals->GetWarmth() / Vitals->MaxWarmth;
+		WarmthBar->SetPercent(Warm);
+		const bool bWet = Vitals->GetWetness() > 0.3f;
+		const TCHAR* Feel = nullptr;
+		switch (Vitals->GetChill())
+		{
+		case EIoAChill::Fire: Feel = Warm < 0.99f || bWet ? TEXT("Aquecendo na fogueira") : nullptr; break;
+		case EIoAChill::Cold: Feel = Warm <= 0.f ? TEXT("Congelando! Procure uma fogueira") : bWet ? TEXT("Molhado e com frio") : TEXT("Com frio"); break;
+		case EIoAChill::Roof: Feel = Warm <= 0.f ? TEXT("Congelando! Procure uma fogueira") : TEXT("Abrigado, mas com frio"); break;
+		default: Feel = bWet ? TEXT("Molhado") : nullptr; break;
+		}
+		if (Feel)
+		{
+			ChillText->SetText(FText::FromString(Feel));
+			ChillText->SetColorAndOpacity(FSlateColor(Vitals->GetChill() == EIoAChill::Fire ? IoAUI::Gold
+				: Warm <= 0.25f ? FLinearColor(1.f, 0.35f, 0.25f, 1.f) : FLinearColor(0.55f, 0.75f, 0.95f, 1.f)));
+		}
+		ChillText->SetVisibility(Feel ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		const bool bShowBreath = Vitals->IsUnderwater() || Vitals->GetBreath() < Vitals->MaxBreath - 0.05f;
 		BreathRow->SetVisibility(bShowBreath ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	if (const AIoADayCycle* Day = ClockText ? AIoADayCycle::Get(this) : nullptr)
+	{
+		const int32 Minutes = FMath::FloorToInt32(Day->GetHour() * 60.f / 10.f) * 10;
+		ClockText->SetText(FText::FromString(FString::Printf(TEXT("Dia %d · %02d:%02d"), Day->GetDay(), Minutes / 60, Minutes % 60)));
 	}
 
 	if (WeatherText)

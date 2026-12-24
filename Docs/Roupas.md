@@ -131,3 +131,17 @@ A roupa de couro diminui o dano dos **golpes** (animais). Queda, afogamento, fom
 - As peças somam. O golpe do javali cai de 15 para 12: com 100 de vida, a morte passa do 7º para o 9º golpe.
 - Aparece na dica do item, no cartão da árvore de evolução e, somada, ao lado de "Equipamento" no inventário.
 - Valor por item: `BlowProtection` em `UIoAItemData` (0 a 1). Soma e teto (80%): `GetBlowProtection` e `MaxBlowProtection` em `UIoAInventoryComponent`. Aplicada no servidor em `UIoAVitalsComponent::TakeBlow`.
+
+## Proteção contra o frio
+
+`UIoAItemData::ColdProtection`: parte do frio que a peça segura. As peças somam, até 80% (`MaxColdProtection`).
+
+| Pano | | Couro | |
+|---|---|---|---|
+| Camisa | 25% | Colete | 15% |
+| Bermuda | 15% | Calça | 10% |
+| Sandálias | 10% | Botas | 6% |
+| | | Braçadeiras | 4% |
+| **Completa** | **50%** | **Completa** | **35%** |
+
+O pano é a melhor roupa contra o frio, e o couro, contra golpes. Dá para misturar. O total aparece no inventário ("Golpes 20% · Frio 35%"). As regras do frio estão em [Clima.md](Clima.md).

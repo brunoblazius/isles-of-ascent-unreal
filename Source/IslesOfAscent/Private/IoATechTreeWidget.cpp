@@ -1498,6 +1498,10 @@ void UIoATechTreeWidget::BuildPopup(UIoARecipeData* Recipe)
 		{
 			Uses.Add(FString::Printf(TEXT("Proteção contra golpes: %d%%"), FMath::RoundToInt(Result->BlowProtection * 100.f)));
 		}
+		if (Result->ColdProtection > 0.f)
+		{
+			Uses.Add(FString::Printf(TEXT("Proteção contra frio: %d%%"), FMath::RoundToInt(Result->ColdProtection * 100.f)));
+		}
 		if (Result->HungerRestore > 0.f)
 		{
 			Uses.Add(FString::Printf(TEXT("Fome: +%d"), FMath::RoundToInt(Result->HungerRestore)));

@@ -50,6 +50,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weather")
 	bool IsSheltered(const FVector& Location, const AActor* Ignore = nullptr) const;
 
+	/** A real roof above Location (something built, not a tree): keeps the cold off too. */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	bool IsUnderRoof(const FVector& Location, const AActor* Ignore = nullptr) const;
+
 	/** Server: start or stop the rain now; the cycle carries on from there. */
 	void SetRaining(bool bRain);
 
@@ -212,6 +216,9 @@ private:
 
 	float RainAmount = 0.f;
 	float AppliedSkyAmount = -1.f;
+	float AppliedNight = -1.f;
+	float AppliedSun = -1.f;
+	FLinearColor BaseFogGlow = FLinearColor::Black;
 	float WindYaw = 0.f;
 	float WindStrength = 200.f;
 	float NextChangeTime = 0.f;

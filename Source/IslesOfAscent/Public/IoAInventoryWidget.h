@@ -71,6 +71,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USceneCaptureComponent2D> PreviewCapture;
 
+	/** Lights the character for the preview at night, on this screen only. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPointLightComponent> PreviewLight;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> PreviewTarget;
 

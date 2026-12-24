@@ -35,6 +35,9 @@ public:
 	/** Saved harvested instances (read once by the harvest manager). */
 	const TArray<FIoASavedHarvest>* GetHarvested() const;
 
+	/** Saved time of the world's clock (AIoADayCycle), below 0 when there is none. */
+	double GetSavedClock() const;
+
 	static constexpr float AutosaveSeconds = 60.f;
 
 private:

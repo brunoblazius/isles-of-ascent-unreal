@@ -65,6 +65,10 @@ struct FIoAPlayerSave
 	/** Hunger when saved; below 0 = full (older saves). */
 	UPROPERTY()
 	float Hunger = -1.f;
+
+	/** Body warmth when saved; below 0 = warm (older saves). */
+	UPROPERTY()
+	float Warmth = -1.f;
 };
 
 /** Something a player built. */
@@ -143,4 +147,8 @@ public:
 	/** Older saves simply have none. */
 	UPROPERTY()
 	TArray<FIoASavedDrop> Drops;
+
+	/** AIoADayCycle's clock; below 0 = morning of the first day (older saves). */
+	UPROPERTY()
+	double Clock = -1.0;
 };

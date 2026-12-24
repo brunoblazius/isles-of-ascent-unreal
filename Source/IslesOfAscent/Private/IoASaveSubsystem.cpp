@@ -1,4 +1,5 @@
 #include "IoASaveSubsystem.h"
+#include "IoADayCycle.h"
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -125,6 +126,11 @@ const FIoAPlayerSave* UIoASaveSubsystem::FindPlayer(const FString& CharacterId) 
 	return Loaded && !CharacterId.IsEmpty() ? Loaded->Players.FindByPredicate([&CharacterId](const FIoAPlayerSave& P) { return P.PlayerKey == CharacterId; }) : nullptr;
 }
 
+double UIoASaveSubsystem::GetSavedClock() const
+{
+	return Loaded ? Loaded->Clock : -1.0;
+}
+
 const TArray<FIoASavedHarvest>* UIoASaveSubsystem::GetHarvested() const
 {
 	return Loaded ? &Loaded->Harvested : nullptr;
@@ -206,6 +212,10 @@ void UIoASaveSubsystem::SaveNow()
 		{
 			Save->Drops.Add({{FSoftObjectPath(It->GetItem()), It->GetCount()}, It->GetActorTransform()});
 		}
+	}
+	if (const AIoADayCycle* Day = AIoADayCycle::Get(World))
+	{
+		Save->Clock = Day->GetClock();
 	}
 	if (const AIoAHarvestManager* Manager = AIoAHarvestManager::Get(World))
 	{

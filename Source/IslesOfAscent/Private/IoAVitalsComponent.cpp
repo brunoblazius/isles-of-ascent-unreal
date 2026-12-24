@@ -8,8 +8,11 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "IoABed.h"
+#include "IoACampfire.h"
+#include "IoADayCycle.h"
 #include "IoADeathWidget.h"
 #include "IoAInventoryComponent.h"
+#include "IoAWeather.h"
 #include "Net/UnrealNetwork.h"
 
 namespace
@@ -53,6 +56,7 @@ void UIoAVitalsComponent::BeginPlay()
 	Breath = MaxBreath;
 	Thirst = MaxThirst;
 	Hunger = MaxHunger;
+	Warmth = MaxWarmth;
 	if (ACharacter* Character = Cast<ACharacter>(GetOwner()); Character && GetOwner()->HasAuthority())
 	{
 		Character->LandedDelegate.AddDynamic(this, &UIoAVitalsComponent::OnLanded);
@@ -107,7 +111,7 @@ void UIoAVitalsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	else
 	{
 		Breath = FMath::Min(MaxBreath, Breath + DeltaTime * 4.f);
-		if (Thirst > 0.f && Hunger > 0.f)
+		if (Thirst > 0.f && Hunger > 0.f && Warmth > 0.f)
 		{
 			Health = FMath::Min(MaxHealth, Health + HealthRegenPerSecond * DeltaTime);
 		}
@@ -124,6 +128,72 @@ void UIoAVitalsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	{
 		ApplyDamage(HungerDamagePerSecond * DeltaTime);
 	}
+
+	UpdateWarmth(DeltaTime);
+}
+
+void UIoAVitalsComponent::UpdateWarmth(float DeltaTime)
+{
+	const ACharacter* Character = CastChecked<ACharacter>(GetOwner());
+	const AIoAWeather* Weather = AIoAWeather::Get(this);
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now >= NextProbe)
+	{
+		NextProbe = Now + 0.5f;
+		const FVector Head = Character->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+		bRoof = Weather && Weather->IsUnderRoof(Head, Character);
+		bRainedOn = Weather && Weather->GetRainAmount() > 0.05f && !Weather->IsSheltered(Head, Character);
+		bNearFire = false;
+		for (TActorIterator<AIoACampfire> It(GetWorld()); It && !bNearFire; ++It)
+		{
+			bNearFire = FVector::DistSquared(It->GetActorLocation(), Character->GetActorLocation()) < FMath::Square(FireRadius);
+		}
+	}
+
+	const float Rain = Weather ? Weather->GetRainAmount() : 0.f;
+	if (Character->GetCharacterMovement()->IsSwimming())
+	{
+		Wetness = FMath::Min(1.f, Wetness + DeltaTime / 2.f);
+	}
+	else if (bRainedOn)
+	{
+		Wetness = FMath::Min(1.f, Wetness + Rain * DeltaTime / SoakSeconds);
+	}
+	else
+	{
+		Wetness = FMath::Max(0.f, Wetness - DeltaTime / (bNearFire ? FireDrySeconds : DrySeconds));
+	}
+
+	// The night is cold by itself; being wet is only cold at night or while it rains (a swim in the sun is not).
+	const AIoADayCycle* Day = AIoADayCycle::Get(this);
+	const float Night = Day ? Day->GetNightAmount() : 0.f;
+	float Cold = Night + Wetness * FMath::Max(Night, Rain);
+	if (bNearFire)
+	{
+		Chill = EIoAChill::Fire;
+		Warmth = FMath::Min(MaxWarmth, Warmth + MaxWarmth / FireWarmSeconds * DeltaTime);
+	}
+	else if (Cold > 0.1f)
+	{
+		Chill = bRoof ? EIoAChill::Roof : EIoAChill::Cold;
+		const UIoAInventoryComponent* Inv = GetOwner()->FindComponentByClass<UIoAInventoryComponent>();
+		Cold *= (bRoof ? RoofCold : 1.f) * (1.f - (Inv ? Inv->GetColdProtection() : 0.f));
+		Warmth = FMath::Max(0.f, Warmth - MaxWarmth / (ColdMinutes * 60.f) * Cold * DeltaTime);
+	}
+	else
+	{
+		Chill = EIoAChill::None;
+		Warmth = FMath::Min(MaxWarmth, Warmth + MaxWarmth / WarmSeconds * DeltaTime);
+	}
+	if (Warmth <= 0.f)
+	{
+		ApplyDamage(ColdDamagePerSecond * DeltaTime);
+	}
+}
+
+void UIoAVitalsComponent::RestoreWarmth(float Value)
+{
+	Warmth = Value < 0.f ? MaxWarmth : FMath::Clamp(Value, 0.f, MaxWarmth);
 }
 
 void UIoAVitalsComponent::Eat(float Amount)
@@ -169,6 +239,25 @@ namespace
 				if (UIoAVitalsComponent* Vitals = It->FindComponentByClass<UIoAVitalsComponent>(); Vitals && It->HasAuthority())
 				{
 					Vitals->RestoreHunger(FMath::Max(0.f, FCString::Atof(*Args[0])));
+				}
+			}
+		}));
+
+	// Tests: IoA.Warmth 20 sets every player's warmth (server).
+	FAutoConsoleCommandWithWorldAndArgs GWarmthCommand(
+		TEXT("IoA.Warmth"),
+		TEXT("IoA.Warmth <0-100>: sets every player's warmth, 0 = freezing (server, tests)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (!World || Args.Num() == 0)
+			{
+				return;
+			}
+			for (TActorIterator<ACharacter> It(World); It; ++It)
+			{
+				if (UIoAVitalsComponent* Vitals = It->FindComponentByClass<UIoAVitalsComponent>(); Vitals && It->HasAuthority())
+				{
+					Vitals->RestoreWarmth(FMath::Max(0.f, FCString::Atof(*Args[0])));
 				}
 			}
 		}));
@@ -353,6 +442,8 @@ void UIoAVitalsComponent::Server_Respawn_Implementation()
 	Breath = MaxBreath;
 	Thirst = FMath::Max(Thirst, MaxThirst * 0.5f);
 	Hunger = FMath::Max(Hunger, MaxHunger * 0.5f);
+	Warmth = MaxWarmth;
+	Wetness = 0.f;
 	FallSpeed = 0.f;
 	bDead = false;
 	OnRep_Dead();
@@ -366,5 +457,8 @@ void UIoAVitalsComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Thirst, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Hunger, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, bUnderwater, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Warmth, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Wetness, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UIoAVitalsComponent, Chill, COND_OwnerOnly);
 	DOREPLIFETIME(UIoAVitalsComponent, bDead);
 }

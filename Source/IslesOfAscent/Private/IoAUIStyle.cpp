@@ -342,6 +342,10 @@ namespace IoAUI
 		{
 			Stats.Add(FString::Printf(TEXT("Proteção contra golpes: %d%%"), FMath::RoundToInt(Item->BlowProtection * 100.f)));
 		}
+		if (Item->ColdProtection > 0.f)
+		{
+			Stats.Add(FString::Printf(TEXT("Proteção contra frio: %d%%"), FMath::RoundToInt(Item->ColdProtection * 100.f)));
+		}
 		if (Item->HungerRestore > 0.f)
 		{
 			Stats.Add(FString::Printf(TEXT("Fome: +%d"), FMath::RoundToInt(Item->HungerRestore)));
