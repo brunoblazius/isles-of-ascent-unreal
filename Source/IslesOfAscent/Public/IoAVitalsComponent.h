@@ -227,6 +227,9 @@ private:
 
 	/** Looked up twice a second (server). */
 	float NextProbe = 0.f;
+
+	/** Minutes out in the cold or the rain not yet taken off the clothes. */
+	float Exposure = 0.f;
 	bool bNearFire = false;
 	bool bRoof = false;
 	bool bRainedOn = false;

@@ -14,6 +14,10 @@ struct FIoASavedStack
 
 	UPROPERTY()
 	int32 Count = 0;
+
+	/** Durability used up (0 = new, and older saves). */
+	UPROPERTY()
+	float Wear = 0.f;
 };
 
 /** One player's progress, keyed by PlayerKey (the host is "Host"). */
@@ -45,6 +49,10 @@ struct FIoAPlayerSave
 	/** Indexed by EIoAEquipSlot; empty paths for free slots. */
 	UPROPERTY()
 	TArray<FSoftObjectPath> Equipped;
+
+	/** Durability used up of each equipped piece (missing in older saves: all new). */
+	UPROPERTY()
+	TArray<float> EquippedWear;
 
 	UPROPERTY()
 	TArray<FSoftObjectPath> Hotbar;

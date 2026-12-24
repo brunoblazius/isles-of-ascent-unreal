@@ -42,6 +42,20 @@ private:
 	void BuildTabs();
 	void BuildDetail(UIoARecipeData* Recipe);
 	void BuildOutput();
+
+	/** The "Consertar" tab: worn pieces of the bag and the body that are made here. */
+	struct FRepairable
+	{
+		TWeakObjectPtr<UIoAItemData> Item;
+		EIoAEquipSlot Slot = EIoAEquipSlot::None;
+		int32 Index = INDEX_NONE;
+		float Wear = 0.f;
+	};
+	TArray<FRepairable> Repairables() const;
+	void BuildRepairs();
+
+	bool bRepairs = false;
+	int32 RepairIndex = 0;
 	void UnbindStation();
 
 	/** Unset = "Todas". */
@@ -54,6 +68,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> Title;
+
+	/** Over the list: recipes, or worn pieces on the repair tab. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ListTitle;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UHorizontalBox> Tabs;

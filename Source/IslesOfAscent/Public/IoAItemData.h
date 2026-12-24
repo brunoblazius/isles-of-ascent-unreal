@@ -49,6 +49,10 @@ struct FIoAItemStack
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = 1))
 	int32 Count = 1;
+
+	/** Durability used up (0 = new). Only on things that wear out, which never stack. */
+	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	float Wear = 0.f;
 };
 
 /** One swing of a weapon's combo. */
@@ -93,6 +97,20 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = 1))
 	int32 MaxStack = 50;
+
+	/** Uses it lasts (0 = never wears out). At the end it breaks and is gone. A tool loses 1 per blow, piece, shot or fish. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Durability", meta = (ClampMin = 0))
+	float MaxDurability = 0.f;
+
+	/** Clothing: durability lost with each blow taken while worn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Durability", meta = (ClampMin = 0))
+	float WearPerBlow = 0.f;
+
+	/** Clothing: durability lost per minute out in the full cold of the night or in the rain. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Durability", meta = (ClampMin = 0))
+	float WearPerExposedMinute = 0.f;
+
+	bool WearsOut() const { return MaxDurability > 0.f; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equip")
 	EIoAEquipSlot EquipSlot = EIoAEquipSlot::None;

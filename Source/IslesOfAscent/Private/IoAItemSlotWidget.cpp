@@ -52,13 +52,25 @@ void UIoAItemSlotWidget::Setup(float InWidth, float InHeight)
 	CountSlot->SetHorizontalAlignment(HAlign_Right);
 	CountSlot->SetVerticalAlignment(VAlign_Bottom);
 	CountSlot->SetPadding(FMargin(0.f, 0.f, 3.f, 0.f));
+	WearHolder = WidgetTree->ConstructWidget<UBorder>();
+	WearHolder->SetBrushColor(FLinearColor::Transparent);
+	WearHolder->SetPadding(FMargin(0.f));
+	WearHolder->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UOverlaySlot* WearSlot = Layers->AddChildToOverlay(WearHolder);
+	WearSlot->SetHorizontalAlignment(HAlign_Center);
+	WearSlot->SetVerticalAlignment(VAlign_Bottom);
 	UpdateLook();
 }
 
-void UIoAItemSlotWidget::SetItem(UIoAItemData* InItem, int32 InCount)
+void UIoAItemSlotWidget::SetItem(UIoAItemData* InItem, int32 InCount, float InWear)
 {
+	Wear = InWear;
 	Item = InItem;
 	Count = InCount;
+	if (WearHolder)
+	{
+		WearHolder->SetContent(IoAUI::MakeWearBar(WidgetTree, Item, Wear, Width * 0.7f));
+	}
 	UpdateLook();
 	UpdateTooltip();
 }
@@ -130,7 +142,7 @@ void UIoAItemSlotWidget::UpdateTooltip()
 		SetToolTip(nullptr);
 		return;
 	}
-	SetToolTip(IoAUI::MakeItemTooltip(WidgetTree, Item, Count, Hint));
+	SetToolTip(IoAUI::MakeItemTooltip(WidgetTree, Item, Count, Hint, Wear));
 }
 
 void UIoAItemSlotWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -211,7 +223,7 @@ void UIoAItemSlotWidget::NativeOnDragDetected(const FGeometry& InGeometry, const
 	// The dragged picture: the icon on a lit cell, a little smaller than the slot.
 	UIoAItemSlotWidget* Visual = CreateWidget<UIoAItemSlotWidget>(this, GetClass());
 	Visual->Setup(Width * 0.9f, Height * 0.9f);
-	Visual->SetItem(Item, Count);
+	Visual->SetItem(Item, Count, Wear);
 	Visual->SetSelected(true);
 	Visual->SetRenderOpacity(0.9f);
 	Op->DefaultDragVisual = Visual;

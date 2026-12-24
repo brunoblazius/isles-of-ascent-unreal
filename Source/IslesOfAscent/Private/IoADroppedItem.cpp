@@ -45,7 +45,7 @@ void AIoADroppedItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AIoADroppedItem, bFloating);
 }
 
-AIoADroppedItem* AIoADroppedItem::Throw(AActor* Thrower, UIoAItemData* Item, int32 Count)
+AIoADroppedItem* AIoADroppedItem::Throw(AActor* Thrower, UIoAItemData* Item, int32 Count, float Wear)
 {
 	UWorld* World = Thrower ? Thrower->GetWorld() : nullptr;
 	if (!World || !Item || Count <= 0)
@@ -69,14 +69,14 @@ AIoADroppedItem* AIoADroppedItem::Throw(AActor* Thrower, UIoAItemData* Item, int
 	{
 		return nullptr;
 	}
-	Dropped->Stack = {Item, Count};
+	Dropped->Stack = {Item, Count, Wear};
 	Dropped->ThrownFrom = Hands;
 	Dropped->FinishSpawning(Where);
 
 	// The same thing already lying there: one pile, as long as it fits a stack.
 	for (TActorIterator<AIoADroppedItem> It(World); It; ++It)
 	{
-		if (*It != Dropped && It->GetItem() == Item && It->GetCount() + Count <= Item->MaxStack
+		if (*It != Dropped && It->GetItem() == Item && It->GetWear() == Wear && It->GetCount() + Count <= Item->MaxStack
 			&& FVector::Dist(It->GetActorLocation(), Dropped->GetActorLocation()) < PileRadius)
 		{
 			It->Stack.Count += Count;
@@ -87,13 +87,13 @@ AIoADroppedItem* AIoADroppedItem::Throw(AActor* Thrower, UIoAItemData* Item, int
 	return Dropped;
 }
 
-AIoADroppedItem* AIoADroppedItem::Place(UWorld* World, UIoAItemData* Item, int32 Count, const FTransform& Where)
+AIoADroppedItem* AIoADroppedItem::Place(UWorld* World, UIoAItemData* Item, int32 Count, const FTransform& Where, float Wear)
 {
 	AIoADroppedItem* Dropped = World && Item && Count > 0
 		? World->SpawnActorDeferred<AIoADroppedItem>(StaticClass(), Where, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn) : nullptr;
 	if (Dropped)
 	{
-		Dropped->Stack = {Item, Count};
+		Dropped->Stack = {Item, Count, Wear};
 		Dropped->FinishSpawning(Where);
 	}
 	return Dropped;

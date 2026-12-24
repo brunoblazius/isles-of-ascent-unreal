@@ -122,14 +122,47 @@ public:
 
 	/** Server only. Adds as many as fit; returns how many were added. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Inventory")
-	int32 AddItem(UIoAItemData* Item, int32 Count);
+	int32 AddItem(UIoAItemData* Item, int32 Count, float Wear = 0.f);
 
 	/** Server: like AddItem, but what does not fit falls to the ground in front of the player instead of being lost. */
 	void AddItemOrDrop(UIoAItemData* Item, int32 Count);
 
-	/** Server only. Removes Count or nothing. */
+	/** Server only. Removes Count or nothing, from the stack at First before any other. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Inventory")
-	bool RemoveItem(UIoAItemData* Item, int32 Count);
+	bool RemoveItem(UIoAItemData* Item, int32 Count, int32 First = -1);
+
+	/** Durability used up of what is in Slot. */
+	UFUNCTION(BlueprintPure, Category = "Durability")
+	float GetEquippedWear(EIoAEquipSlot Slot) const;
+
+	/** Bag slot of the most worn Item (used first), or -1. */
+	UFUNCTION(BlueprintPure, Category = "Durability")
+	int32 MostWorn(const UIoAItemData* Item) const;
+
+	/** Server only: uses up durability of what is in Slot. Warns when little is left; at the end the piece breaks and is gone. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Durability")
+	void WearEquipped(EIoAEquipSlot Slot, float Amount);
+
+	/** Server only: wears everything worn on the body for blows taken and minutes out in the cold or the rain. */
+	void WearClothes(float Blows, float ExposedMinutes);
+
+	/** Recipe Item is made with, which also says where it is repaired (null: cannot be repaired). */
+	UIoARecipeData* RepairRecipe(const UIoAItemData* Item) const;
+
+	/** Materials to make it as new: half the recipe for one about to break, less for less wear, never under 1. */
+	TArray<FIoAItemStack> RepairCost(const UIoAItemData* Item, float Wear) const;
+
+	/** Repairs the piece in the equipment Slot, or at Index of the bag when Slot is None. Station null = by hand. */
+	UFUNCTION(BlueprintCallable, Category = "Durability")
+	void RequestRepair(EIoAEquipSlot Slot, int32 Index, UIoAItemData* Item, class AIoACraftingStation* Station);
+
+	/** Share of durability left at which the player is warned. */
+	UPROPERTY(EditAnywhere, Category = "Durability", meta = (ClampMin = 0, ClampMax = 1))
+	float LowDurability = 0.15f;
+
+	/** Share of the recipe's materials a full repair takes. */
+	UPROPERTY(EditAnywhere, Category = "Durability", meta = (ClampMin = 0, ClampMax = 1))
+	float RepairShare = 0.5f;
 
 	/** Harvests the nearest bare-hand resource in reach (E). Returns true if one was in reach (checked locally). */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
@@ -189,7 +222,7 @@ public:
 	int32 GetSpaceFor(const UIoAItemData* Item) const { return Item ? SpaceFor(Item) : 0; }
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void RequestEquip(UIoAItemData* Item);
+	void RequestEquip(UIoAItemData* Item, int32 Index = -1);
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void RequestUnequip(EIoAEquipSlot Slot);
@@ -381,7 +414,7 @@ public:
 	class AIoAAnimal* AnimalInReach(bool bDead, float Reach) const;
 
 	/** Chest screen: moves up to Count of Item out of the chest (bFromChest) or into it. */
-	void RequestChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest);
+	void RequestChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest, int32 Index = -1);
 
 	/** Server: shows a message on this player's screen. */
 	void SendNotice(const FText& Message) { Client_Notice(Message); }
@@ -631,7 +664,10 @@ private:
 	bool IsStationInReach(const class AIoACraftingStation* Station) const;
 
 	UFUNCTION(Server, Reliable)
-	void Server_Equip(UIoAItemData* Item);
+	void Server_Equip(UIoAItemData* Item, int32 Index);
+
+	UFUNCTION(Server, Reliable)
+	void Server_Repair(EIoAEquipSlot Slot, int32 Index, UIoAItemData* Item, class AIoACraftingStation* Station);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Unequip(EIoAEquipSlot Slot);
@@ -706,7 +742,7 @@ private:
 	void Server_Skin(class AIoAAnimal* Animal);
 
 	UFUNCTION(Server, Reliable)
-	void Server_ChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest);
+	void Server_ChestMove(class AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest, int32 Index);
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UIoAChestWidget> ChestScreen = nullptr;
@@ -759,6 +795,10 @@ private:
 	/** Indexed by EIoAEquipSlot. */
 	UPROPERTY(ReplicatedUsing = OnRep_Equipped)
 	TArray<TObjectPtr<UIoAItemData>> Equipped;
+
+	/** Durability used up of each equipped piece, same indices. */
+	UPROPERTY(ReplicatedUsing = OnRep_Items)
+	TArray<float> EquippedWear;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> TorsoSkinMaterial = nullptr;

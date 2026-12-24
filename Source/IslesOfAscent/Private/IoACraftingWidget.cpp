@@ -86,7 +86,8 @@ void UIoACraftingWidget::BuildTree()
 	// Left: recipes
 	UVerticalBox* ListBox = WidgetTree->ConstructWidget<UVerticalBox>();
 	Columns->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, ListBox, 390.f, 0.f));
-	ListBox->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Receitas")), 26, true))->SetPadding(FMargin(4.f, 0.f, 0.f, 14.f));
+	ListTitle = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Receitas")), 26, true);
+	ListBox->AddChildToVerticalBox(ListTitle)->SetPadding(FMargin(4.f, 0.f, 0.f, 14.f));
 	// The list scrolls once there are more recipes than fit beside the detail.
 	RecipeList = WidgetTree->ConstructWidget<UScrollBox>();
 	ListBox->AddChildToVerticalBox(IoAUI::Sized(WidgetTree, RecipeList, 0.f, 600.f));
@@ -140,13 +141,136 @@ void UIoACraftingWidget::BuildTabs()
 			BarSlot->SetVerticalAlignment(VAlign_Center);
 			BarSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 		}
-		UButton* Button = IoAUI::MakeTab(WidgetTree, FText::FromString(Tab.Label), Tab.Category == Category);
+		UButton* Button = IoAUI::MakeTab(WidgetTree, FText::FromString(Tab.Label), !bRepairs && Tab.Category == Category);
 		const TOptional<EIoAItemCategory> TabCategory = Tab.Category;
-		OnClick(Button, [this, TabCategory] { Category = TabCategory; RequestRefresh(); });
+		OnClick(Button, [this, TabCategory] { Category = TabCategory; bRepairs = false; RequestRefresh(); });
 		UHorizontalBoxSlot* TabSlot = Tabs->AddChildToHorizontalBox(Button);
 		TabSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		TabSlot->SetHorizontalAlignment(HAlign_Fill);
 	}
+	// Repairs, with how many pieces could use one here.
+	UHorizontalBoxSlot* BarSlot = Tabs->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, IoAUI::MakeDivider(WidgetTree, true, 0.5f), 0.f, 30.f));
+	BarSlot->SetVerticalAlignment(VAlign_Center);
+	BarSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+	const int32 Worn = Repairables().Num();
+	UButton* Repair = IoAUI::MakeTab(WidgetTree, FText::FromString(Worn > 0 ? FString::Printf(TEXT("Consertar (%d)"), Worn) : FString(TEXT("Consertar"))), bRepairs);
+	OnClick(Repair, [this] { bRepairs = true; RepairIndex = 0; RequestRefresh(); });
+	UHorizontalBoxSlot* RepairSlot = Tabs->AddChildToHorizontalBox(Repair);
+	RepairSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	RepairSlot->SetHorizontalAlignment(HAlign_Fill);
+}
+
+TArray<UIoACraftingWidget::FRepairable> UIoACraftingWidget::Repairables() const
+{
+	TArray<FRepairable> Out;
+	const UIoAInventoryComponent* Inv = Inventory.Get();
+	const FName Here = GetStation();
+	auto Add = [&Out, Inv, Here](UIoAItemData* Item, EIoAEquipSlot WornOn, int32 Index, float Wear)
+	{
+		const UIoARecipeData* Recipe = Wear > 0.f ? Inv->RepairRecipe(Item) : nullptr;
+		if (Recipe && Recipe->RequiredStation == Here)
+		{
+			Out.Add({Item, WornOn, Index, Wear});
+		}
+	};
+	if (Inv)
+	{
+		for (int32 Place = 0; Place < static_cast<int32>(EIoAEquipSlot::Count); ++Place)
+		{
+			const EIoAEquipSlot EquipSlot = static_cast<EIoAEquipSlot>(Place);
+			Add(Inv->GetEquipped(EquipSlot), EquipSlot, INDEX_NONE, Inv->GetEquippedWear(EquipSlot));
+		}
+		for (int32 Index = 0; Index < Inv->GetItems().Num(); ++Index)
+		{
+			Add(Inv->GetItems()[Index].Item, EIoAEquipSlot::None, Index, Inv->GetItems()[Index].Wear);
+		}
+	}
+	return Out;
+}
+
+void UIoACraftingWidget::BuildRepairs()
+{
+	UIoAInventoryComponent* Inv = Inventory.Get();
+	const TArray<FRepairable> List = Repairables();
+	RecipeList->ClearChildren();
+	Detail->ClearChildren();
+	if (List.IsEmpty())
+	{
+		UTextBlock* None = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Nada gasto para consertar aqui")), 17, false, IoAUI::TextDim);
+		None->SetAutoWrapText(true);
+		RecipeList->AddChild(None);
+		UTextBlock* Tip = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Cada peça é consertada onde é fabricada")), 18, false, IoAUI::TextDim);
+		Detail->AddChildToVerticalBox(Tip)->SetHorizontalAlignment(HAlign_Center);
+		return;
+	}
+	RepairIndex = FMath::Clamp(RepairIndex, 0, List.Num() - 1);
+	for (int32 Row = 0; Row < List.Num(); ++Row)
+	{
+		const FRepairable& Piece = List[Row];
+		UButton* Button = MakeRecipeButton(WidgetTree, Row == RepairIndex);
+		UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Cast<UButtonSlot>(Button->SetContent(Line))->SetHorizontalAlignment(HAlign_Fill);
+		Line->AddChildToHorizontalBox(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Piece.Item.Get()), 64.f))->SetVerticalAlignment(VAlign_Center);
+		UVerticalBox* Words = WidgetTree->ConstructWidget<UVerticalBox>();
+		UTextBlock* Name = IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Piece.Item.Get()), 20, true);
+		Name->SetAutoWrapText(true);
+		Words->AddChildToVerticalBox(Name);
+		Words->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, FText::FromString(Piece.Slot != EIoAEquipSlot::None ? TEXT("Em uso") : TEXT("Na mochila")), 14, false, IoAUI::TextDim));
+		UVerticalBoxSlot* BarSlot = Words->AddChildToVerticalBox(IoAUI::MakeWearBar(WidgetTree, Piece.Item.Get(), Piece.Wear, 180.f));
+		BarSlot->SetHorizontalAlignment(HAlign_Left);  // stretched, it would show the wrong share
+		BarSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+		UHorizontalBoxSlot* WordsSlot = Line->AddChildToHorizontalBox(Words);
+		WordsSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
+		WordsSlot->SetVerticalAlignment(VAlign_Center);
+		WordsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		OnClick(Button, [this, Row] { RepairIndex = Row; RequestRefresh(); });
+		Cast<UScrollBoxSlot>(RecipeList->AddChild(Button))->SetPadding(FMargin(0.f, 0.f, 8.f, 10.f));
+	}
+
+	const FRepairable Piece = List[RepairIndex];
+	UIoAItemData* Item = Piece.Item.Get();
+	Detail->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Item), 32, true))->SetHorizontalAlignment(HAlign_Center);
+	UVerticalBoxSlot* IconSlot = Detail->AddChildToVerticalBox(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Item), 176.f));
+	IconSlot->SetHorizontalAlignment(HAlign_Center);
+	IconSlot->SetPadding(FMargin(0.f, 8.f));
+	Detail->AddChildToVerticalBox(IoAUI::MakeWearBar(WidgetTree, Item, Piece.Wear, 260.f))->SetHorizontalAlignment(HAlign_Center);
+	UVerticalBoxSlot* LeftSlot = Detail->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, FText::FromString(FString::Printf(TEXT("Durabilidade: %d / %d"),
+		FMath::CeilToInt(Item->MaxDurability - Piece.Wear), FMath::RoundToInt(Item->MaxDurability))), 18, false, IoAUI::Gold));
+	LeftSlot->SetHorizontalAlignment(HAlign_Center);
+	LeftSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 8.f));
+	Detail->AddChildToVerticalBox(IoAUI::MakeDivider(WidgetTree, false, 0.45f))->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+	Detail->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Materiais do conserto")), 22, true))->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+	bool bCan = true;
+	for (const FIoAItemStack& Part : Inv->RepairCost(Item, Piece.Wear))
+	{
+		const int32 Have = Inv->CountItem(Part.Item);
+		const bool bEnough = Have >= Part.Count;
+		bCan &= bEnough;
+		UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Line->AddChildToHorizontalBox(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Part.Item), 42.f))->SetVerticalAlignment(VAlign_Center);
+		UHorizontalBoxSlot* NameSlot = Line->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Part.Item), 19, false, bEnough ? IoAUI::Text : IoAUI::Warning));
+		NameSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
+		NameSlot->SetVerticalAlignment(VAlign_Center);
+		NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Line->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, FText::Format(FText::FromString(TEXT("{0} / {1}")), FText::AsNumber(Have), FText::AsNumber(Part.Count)), 19, true,
+			bEnough ? IoAUI::Text : IoAUI::Warning))->SetVerticalAlignment(VAlign_Center);
+		Detail->AddChildToVerticalBox(Line)->SetPadding(FMargin(0.f, 6.f));
+	}
+	UButton* Mend = IoAUI::MakeGoldButton(WidgetTree);
+	Mend->SetIsEnabled(bCan);
+	Mend->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Consertar")), 26, true, bCan ? IoAUI::TextOnGold : IoAUI::TextDim));
+	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
+	TWeakObjectPtr<AIoACraftingStation> WeakStation = Station;
+	OnClick(Mend, [WeakInv, WeakStation, Piece]
+	{
+		if (WeakInv.IsValid())
+		{
+			WeakInv->RequestRepair(Piece.Slot, Piece.Index, Piece.Item.Get(), WeakStation.Get());
+		}
+	});
+	Detail->AddChildToVerticalBox(Mend)->SetPadding(FMargin(0.f, 18.f, 0.f, 8.f));
+	Detail->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, FText::FromString(bCan ? TEXT("Volta a ficar como novo") : TEXT("Faltam materiais")), 17, false,
+		bCan ? IoAUI::Gold : IoAUI::Warning))->SetHorizontalAlignment(HAlign_Center);
 }
 
 void UIoACraftingWidget::Refresh()
@@ -168,8 +292,13 @@ void UIoACraftingWidget::Refresh()
 		Quantity = 1;
 	}
 
+	ListTitle->SetText(FText::FromString(bRepairs ? TEXT("Peças gastas") : TEXT("Receitas")));
 	RecipeList->ClearChildren();
-	for (UIoARecipeData* Recipe : Recipes)
+	if (bRepairs)
+	{
+		BuildRepairs();
+	}
+	for (UIoARecipeData* Recipe : bRepairs ? TArray<UIoARecipeData*>() : Recipes)
 	{
 		const bool bIsSelected = Recipe == Selected.Get();
 		UButton* Button = MakeRecipeButton(WidgetTree, bIsSelected);
@@ -190,14 +319,17 @@ void UIoACraftingWidget::Refresh()
 		UScrollBoxSlot* RowSlot = Cast<UScrollBoxSlot>(RecipeList->AddChild(Button));
 		RowSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 10.f));
 	}
-	if (Recipes.IsEmpty())
+	if (Recipes.IsEmpty() && !bRepairs)
 	{
 		UTextBlock* None = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Nenhuma receita nesta categoria")), 17, false, IoAUI::TextDim);
 		None->SetAutoWrapText(true);
 		RecipeList->AddChild(None);
 	}
 
-	BuildDetail(Selected.Get());
+	if (!bRepairs)
+	{
+		BuildDetail(Selected.Get());
+	}
 
 	const bool bStation = Station.IsValid();
 	OutputColumn->SetVisibility(bStation ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -478,6 +610,7 @@ void UIoACraftingWidget::SetStation(AIoACraftingStation* InStation)
 	{
 		Selected = nullptr;
 		Category.Reset();
+		bRepairs = false;
 		Quantity = 1;
 	}
 	UnbindStation();

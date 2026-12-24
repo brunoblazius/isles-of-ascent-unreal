@@ -74,6 +74,7 @@ UIoAInventoryComponent::UIoAInventoryComponent()
 
 	Hotbar.SetNum(HotbarSize);
 	Equipped.SetNum(static_cast<int32>(EIoAEquipSlot::Count));
+	EquippedWear.SetNumZeroed(static_cast<int32>(EIoAEquipSlot::Count));
 	GearComponentNames.Add(EIoAEquipSlot::Torso, TEXT("Gear_Torso"));
 	GearComponentNames.Add(EIoAEquipSlot::Legs, TEXT("Gear_Legs"));
 	GearComponentNames.Add(EIoAEquipSlot::Feet, TEXT("Gear_Feet"));
@@ -93,6 +94,7 @@ void UIoAInventoryComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	Equipped.SetNum(static_cast<int32>(EIoAEquipSlot::Count));
+	EquippedWear.SetNumZeroed(static_cast<int32>(EIoAEquipSlot::Count));
 	Hotbar.SetNum(HotbarSize);
 	if (USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName))
 	{
@@ -828,6 +830,7 @@ void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	// The owner predicts its own draw.
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, bDrawingBow, COND_SkipOwner);
 	DOREPLIFETIME(UIoAInventoryComponent, FishingFloat);
+	DOREPLIFETIME(UIoAInventoryComponent, EquippedWear);
 }
 
 int32 UIoAInventoryComponent::CountItem(const UIoAItemData* Item) const
@@ -877,7 +880,7 @@ int32 UIoAInventoryComponent::SpaceFor(const UIoAItemData* Item) const
 	return FMath::Max(Space, 0);
 }
 
-int32 UIoAInventoryComponent::AddItem(UIoAItemData* Item, int32 Count)
+int32 UIoAInventoryComponent::AddItem(UIoAItemData* Item, int32 Count, float Wear)
 {
 	if (!GetOwner()->HasAuthority() || !Item || Count <= 0)
 	{
@@ -888,7 +891,7 @@ int32 UIoAInventoryComponent::AddItem(UIoAItemData* Item, int32 Count)
 	int32 Left = ToAdd;
 	for (FIoAItemStack& Stack : Items)
 	{
-		if (Left > 0 && Stack.Item == Item && Stack.Count < Item->MaxStack)
+		if (Left > 0 && Stack.Item == Item && Stack.Count < Item->MaxStack && Stack.Wear == Wear)
 		{
 			const int32 Moved = FMath::Min(Left, Item->MaxStack - Stack.Count);
 			Stack.Count += Moved;
@@ -898,7 +901,7 @@ int32 UIoAInventoryComponent::AddItem(UIoAItemData* Item, int32 Count)
 	while (Left > 0)
 	{
 		const int32 Moved = FMath::Min(Left, Item->MaxStack);
-		Items.Add({Item, Moved});
+		Items.Add({Item, Moved, Wear});
 		Left -= Moved;
 	}
 
@@ -941,13 +944,23 @@ void UIoAInventoryComponent::AddItemOrDrop(UIoAItemData* Item, int32 Count)
 	}
 }
 
-bool UIoAInventoryComponent::RemoveItem(UIoAItemData* Item, int32 Count)
+bool UIoAInventoryComponent::RemoveItem(UIoAItemData* Item, int32 Count, int32 First)
 {
 	if (!GetOwner()->HasAuthority() || !Item || Count <= 0 || CountItem(Item) < Count)
 	{
 		return false;
 	}
 
+	if (Items.IsValidIndex(First) && Items[First].Item == Item)
+	{
+		const int32 Taken = FMath::Min(Count, Items[First].Count);
+		Items[First].Count -= Taken;
+		Count -= Taken;
+		if (Items[First].Count == 0)
+		{
+			Items.RemoveAt(First);
+		}
+	}
 	// Take from the last stacks first so the first stack stays full.
 	for (int32 i = Items.Num() - 1; i >= 0 && Count > 0; --i)
 	{
@@ -1147,9 +1160,9 @@ bool UIoAInventoryComponent::CanCraftAt(const UIoARecipeData* Recipe, int32 Coun
 	return true;
 }
 
-void UIoAInventoryComponent::RequestEquip(UIoAItemData* Item)
+void UIoAInventoryComponent::RequestEquip(UIoAItemData* Item, int32 Index)
 {
-	Server_Equip(Item);
+	Server_Equip(Item, Index);
 }
 
 void UIoAInventoryComponent::RequestUnequip(EIoAEquipSlot Slot)
@@ -1160,6 +1173,7 @@ void UIoAInventoryComponent::RequestUnequip(EIoAEquipSlot Slot)
 bool UIoAInventoryComponent::HarvestTarget(const FIoAHarvestTarget& Target)
 {
 	bool bHarvested = false;
+	const UIoAItemData* Tool = Target.RequiredTool();
 	if (AIoAResourceNode* Node = Target.Node.Get())
 	{
 		bHarvested = Node->Harvest(this);
@@ -1171,6 +1185,10 @@ bool UIoAInventoryComponent::HarvestTarget(const FIoAHarvestTarget& Target)
 	if (bHarvested)
 	{
 		AddKnowledge(PointsPerHarvest);
+		if (Tool && Tool == GetEquipped(EIoAEquipSlot::Hand))
+		{
+			WearEquipped(EIoAEquipSlot::Hand, 1.f);
+		}
 	}
 	return bHarvested;
 }
@@ -1258,12 +1276,17 @@ void UIoAInventoryComponent::Server_UseTool_Implementation()
 		LungeTowards(Prey, ImpactDelay);
 		TWeakObjectPtr<AIoAAnimal> WeakPrey = Prey;
 		const float Reach = Tool->AttackReach;
-		GetWorld()->GetTimerManager().SetTimer(StrikeTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakPrey, Damage, Reach, bHeavy]
+		const TWeakObjectPtr<const UIoAItemData> Weapon = Tool;
+		GetWorld()->GetTimerManager().SetTimer(StrikeTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakPrey, Weapon, Damage, Reach, bHeavy]
 		{
 			AIoAAnimal* Hit = WeakPrey.Get();
 			if (Hit && FVector::Dist2D(Hit->GetActorLocation(), GetOwner()->GetActorLocation()) <= Reach + 120.f)
 			{
 				Hit->TakeHit(Damage, GetOwner(), bHeavy);
+				if (Weapon.IsValid() && Weapon.Get() == GetEquipped(EIoAEquipSlot::Hand))
+				{
+					WearEquipped(EIoAEquipSlot::Hand, 1.f);
+				}
 			}
 		}), FMath::Max(ImpactDelay, 0.01f), false);
 		Multicast_PlayHarvest(Montage);
@@ -1595,7 +1618,7 @@ void UIoAInventoryComponent::Server_DropBagSlot_Implementation(int32 Index, UIoA
 		return;
 	}
 	const int32 Thrown = FMath::Min(Count, Items[Index].Count);
-	if (!AIoADroppedItem::Throw(GetOwner(), Item, Thrown))
+	if (!AIoADroppedItem::Throw(GetOwner(), Item, Thrown, Items[Index].Wear))
 	{
 		return;
 	}
@@ -1618,9 +1641,10 @@ void UIoAInventoryComponent::RequestDropEquipped(EIoAEquipSlot Slot)
 void UIoAInventoryComponent::Server_DropEquipped_Implementation(EIoAEquipSlot Slot)
 {
 	UIoAItemData* Item = GetEquipped(Slot);
-	if (Item && CanDropItems() && AIoADroppedItem::Throw(GetOwner(), Item, 1))
+	if (Item && CanDropItems() && AIoADroppedItem::Throw(GetOwner(), Item, 1, GetEquippedWear(Slot)))
 	{
 		Equipped[static_cast<int32>(Slot)] = nullptr;
+		EquippedWear[static_cast<int32>(Slot)] = 0.f;
 		OnRep_Equipped();
 	}
 }
@@ -1657,7 +1681,7 @@ void UIoAInventoryComponent::Server_PickUpDrop_Implementation(AIoADroppedItem* D
 	{
 		return;
 	}
-	const int32 Added = AddItem(Drop->GetItem(), Drop->GetCount());
+	const int32 Added = AddItem(Drop->GetItem(), Drop->GetCount(), Drop->GetWear());
 	if (Added > 0)
 	{
 		Drop->Take(Added);
@@ -1679,9 +1703,12 @@ void UIoAInventoryComponent::OnDropPressed()
 	}
 }
 
-void UIoAInventoryComponent::Server_Equip_Implementation(UIoAItemData* Item)
+void UIoAInventoryComponent::Server_Equip_Implementation(UIoAItemData* Item, int32 Index)
 {
-	if (!Item || !Item->IsWearable() || !RemoveItem(Item, 1))
+	// The one asked for, or the most worn of them.
+	Index = Items.IsValidIndex(Index) && Items[Index].Item == Item ? Index : MostWorn(Item);
+	const float Wear = Items.IsValidIndex(Index) ? Items[Index].Wear : 0.f;
+	if (!Item || !Item->IsWearable() || !RemoveItem(Item, 1, Index))
 	{
 		return;
 	}
@@ -1689,25 +1716,171 @@ void UIoAInventoryComponent::Server_Equip_Implementation(UIoAItemData* Item)
 	const int32 Slot = static_cast<int32>(Item->EquipSlot);
 	if (UIoAItemData* Previous = Equipped[Slot])
 	{
-		if (AddItem(Previous, 1) == 0)
+		if (AddItem(Previous, 1, EquippedWear[Slot]) == 0)
 		{
-			AddItem(Item, 1);  // no room for the old piece: undo
+			AddItem(Item, 1, Wear);  // no room for the old piece: undo
 			return;
 		}
 	}
 	Equipped[Slot] = Item;
+	EquippedWear[Slot] = Wear;
 	OnRep_Equipped();
 }
 
 void UIoAInventoryComponent::Server_Unequip_Implementation(EIoAEquipSlot Slot)
 {
 	UIoAItemData* Item = GetEquipped(Slot);
-	if (!Item || AddItem(Item, 1) == 0)
+	if (!Item || AddItem(Item, 1, GetEquippedWear(Slot)) == 0)
 	{
 		return;
 	}
 	Equipped[static_cast<int32>(Slot)] = nullptr;
+	EquippedWear[static_cast<int32>(Slot)] = 0.f;
 	OnRep_Equipped();
+}
+
+// Durability: what is in use wears; at the end it breaks and is gone. Repaired where it is made.
+
+float UIoAInventoryComponent::GetEquippedWear(EIoAEquipSlot Slot) const
+{
+	return EquippedWear.IsValidIndex(static_cast<int32>(Slot)) ? EquippedWear[static_cast<int32>(Slot)] : 0.f;
+}
+
+int32 UIoAInventoryComponent::MostWorn(const UIoAItemData* Item) const
+{
+	int32 Best = INDEX_NONE;
+	for (int32 Index = 0; Item && Index < Items.Num(); ++Index)
+	{
+		if (Items[Index].Item == Item && (Best == INDEX_NONE || Items[Index].Wear > Items[Best].Wear))
+		{
+			Best = Index;
+		}
+	}
+	return Best;
+}
+
+void UIoAInventoryComponent::WearEquipped(EIoAEquipSlot Slot, float Amount)
+{
+	const int32 Index = static_cast<int32>(Slot);
+	const UIoAItemData* Item = GetEquipped(Slot);
+	if (!GetOwner()->HasAuthority() || !Item || !Item->WearsOut() || Amount <= 0.f || !EquippedWear.IsValidIndex(Index))
+	{
+		return;
+	}
+	const float WarnAt = Item->MaxDurability * (1.f - LowDurability);
+	const float Before = EquippedWear[Index];
+	EquippedWear[Index] = Before + Amount;
+	if (EquippedWear[Index] >= Item->MaxDurability - 0.01f)
+	{
+		Equipped[Index] = nullptr;
+		EquippedWear[Index] = 0.f;
+		OnRep_Equipped();
+		Client_Notice(FText::Format(FText::FromString(TEXT("Quebrou: {0}")), Item->DisplayName));
+		return;
+	}
+	if (Before < WarnAt && EquippedWear[Index] >= WarnAt)
+	{
+		Client_Notice(FText::Format(FText::FromString(TEXT("Quase quebrando, conserte logo: {0}")), Item->DisplayName));
+	}
+	OnRep_Items();
+}
+
+void UIoAInventoryComponent::WearClothes(float Blows, float ExposedMinutes)
+{
+	for (int32 Index = 0; Index < Equipped.Num(); ++Index)
+	{
+		if (const UIoAItemData* Item = Equipped[Index])
+		{
+			WearEquipped(static_cast<EIoAEquipSlot>(Index), Item->WearPerBlow * Blows + Item->WearPerExposedMinute * ExposedMinutes);
+		}
+	}
+}
+
+UIoARecipeData* UIoAInventoryComponent::RepairRecipe(const UIoAItemData* Item) const
+{
+	if (Item && Item->WearsOut() && TechTree)
+	{
+		for (UIoARecipeData* Recipe : TechTree->Recipes)
+		{
+			if (Recipe && Recipe->Result == Item && !Recipe->Placeable && !Recipe->Ingredients.IsEmpty())
+			{
+				return Recipe;
+			}
+		}
+	}
+	return nullptr;
+}
+
+TArray<FIoAItemStack> UIoAInventoryComponent::RepairCost(const UIoAItemData* Item, float Wear) const
+{
+	TArray<FIoAItemStack> Cost;
+	const UIoARecipeData* Recipe = RepairRecipe(Item);
+	if (!Recipe || Wear <= 0.f)
+	{
+		return Cost;
+	}
+	const float Share = RepairShare * FMath::Clamp(Wear / Item->MaxDurability, 0.f, 1.f);
+	float Sum = 0.f;
+	int32 Left = 0;
+	TArray<float> Rest;
+	for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
+	{
+		const float Exact = Ingredient.Count * Share;
+		Cost.Add({Ingredient.Item, FMath::FloorToInt(Exact)});
+		Rest.Add(Exact - FMath::FloorToInt(Exact));
+		Sum += Exact;
+		Left -= FMath::FloorToInt(Exact);
+	}
+	// The fractions add up to whole materials, given to the largest ones: the total never passes the share.
+	Left += FMath::Max(1, FMath::FloorToInt(Sum + 0.01f));
+	for (; Left > 0; --Left)
+	{
+		int32 Largest = 0;
+		for (int32 Index = 1; Index < Rest.Num(); ++Index)
+		{
+			Largest = Rest[Index] > Rest[Largest] + 0.001f ? Index : Largest;
+		}
+		++Cost[Largest].Count;
+		Rest[Largest] = -1.f;
+	}
+	Cost.RemoveAll([](const FIoAItemStack& Stack) { return Stack.Count <= 0; });
+	return Cost;
+}
+
+void UIoAInventoryComponent::RequestRepair(EIoAEquipSlot Slot, int32 Index, UIoAItemData* Item, AIoACraftingStation* Station)
+{
+	Server_Repair(Slot, Index, Item, Station);
+}
+
+void UIoAInventoryComponent::Server_Repair_Implementation(EIoAEquipSlot Slot, int32 Index, UIoAItemData* Item, AIoACraftingStation* Station)
+{
+	const bool bWorn = Slot != EIoAEquipSlot::None;
+	const UIoARecipeData* Recipe = RepairRecipe(Item);
+	if (!Recipe || (bWorn ? GetEquipped(Slot) != Item : !Items.IsValidIndex(Index) || Items[Index].Item != Item)
+		|| (!Recipe->RequiredStation.IsNone() && (!Station || Station->StationId != Recipe->RequiredStation || !IsStationInReach(Station))))
+	{
+		return;
+	}
+	const TArray<FIoAItemStack> Cost = RepairCost(Item, bWorn ? GetEquippedWear(Slot) : Items[Index].Wear);
+	if (Cost.IsEmpty())
+	{
+		return;
+	}
+	for (const FIoAItemStack& Part : Cost)
+	{
+		if (CountItem(Part.Item) < Part.Count)
+		{
+			Client_Notice(FText::Format(FText::FromString(TEXT("Faltam materiais: {0}")), Part.Item->DisplayName));
+			return;
+		}
+	}
+	// Mended before the materials leave: taking them out may move the bag's slots.
+	(bWorn ? EquippedWear[static_cast<int32>(Slot)] : Items[Index].Wear) = 0.f;
+	for (const FIoAItemStack& Part : Cost)
+	{
+		RemoveItem(Part.Item, Part.Count);
+	}
+	Client_Notice(FText::Format(FText::FromString(TEXT("Consertado: {0}")), Item->DisplayName));
 }
 
 void UIoAInventoryComponent::Client_ItemGained_Implementation(UIoAItemData* Item, int32 Count)
@@ -2098,12 +2271,13 @@ void UIoAInventoryComponent::WriteSave(FIoAPlayerSave& Out) const
 	}
 	for (const FIoAItemStack& Stack : Items)
 	{
-		Out.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
+		Out.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count, Stack.Wear});
 	}
 	for (const UIoAItemData* Item : Equipped)
 	{
 		Out.Equipped.Add(FSoftObjectPath(Item));
 	}
+	Out.EquippedWear = EquippedWear;
 	for (const UIoAItemData* Item : Hotbar)
 	{
 		Out.Hotbar.Add(FSoftObjectPath(Item));
@@ -2125,12 +2299,13 @@ void UIoAInventoryComponent::ReadSave(const FIoAPlayerSave& Saved)
 	{
 		if (UIoAItemData* Item = Cast<UIoAItemData>(Load(Stack.Item)))
 		{
-			Items.Add({Item, Stack.Count});
+			Items.Add({Item, Stack.Count, Stack.Wear});
 		}
 	}
 	for (int32 Index = 0; Index < Equipped.Num(); ++Index)
 	{
 		Equipped[Index] = Saved.Equipped.IsValidIndex(Index) ? Cast<UIoAItemData>(Load(Saved.Equipped[Index])) : nullptr;
+		EquippedWear[Index] = Equipped[Index] && Saved.EquippedWear.IsValidIndex(Index) ? Saved.EquippedWear[Index] : 0.f;
 	}
 	for (int32 Index = 0; Index < Hotbar.Num(); ++Index)
 	{
@@ -2263,16 +2438,31 @@ void UIoAInventoryComponent::OpenChest(AIoAChest* Chest)
 	}
 }
 
-void UIoAInventoryComponent::RequestChestMove(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest)
+void UIoAInventoryComponent::RequestChestMove(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest, int32 Index)
 {
-	Server_ChestMove(Chest, Item, Count, bFromChest);
+	Server_ChestMove(Chest, Item, Count, bFromChest, Index);
 }
 
-void UIoAInventoryComponent::Server_ChestMove_Implementation(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest)
+void UIoAInventoryComponent::Server_ChestMove_Implementation(AIoAChest* Chest, UIoAItemData* Item, int32 Count, bool bFromChest, int32 Index)
 {
 	if (!Chest || !Item || Count <= 0 || FVector::Dist2D(Chest->GetOpenLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
 	{
 		return;
+	}
+	// Things that wear move one stack at a time, each with its own wear.
+	const TArray<FIoAItemStack>& From = bFromChest ? Chest->GetItems() : Items;
+	if (!From.IsValidIndex(Index) || From[Index].Item != Item)
+	{
+		Index = From.IndexOfByPredicate([Item](const FIoAItemStack& Stack) { return Stack.Item == Item; });
+	}
+	if (!From.IsValidIndex(Index))
+	{
+		return;
+	}
+	const float Wear = From[Index].Wear;
+	if (Item->WearsOut())
+	{
+		Count = FMath::Min(Count, From[Index].Count);
 	}
 	if (bFromChest)
 	{
@@ -2282,23 +2472,15 @@ void UIoAInventoryComponent::Server_ChestMove_Implementation(AIoAChest* Chest, U
 			InChest += Stack.Item == Item ? Stack.Count : 0;
 		}
 		const int32 Available = FMath::Min(Count, InChest);
-		const int32 Added = AddItem(Item, Available);
-		Chest->RemoveItem(Item, Added);
+		const int32 Added = AddItem(Item, Available, Wear);
+		Chest->RemoveItem(Item, Added, Index);
 	}
 	else
 	{
 		const int32 Owned = FMath::Min(Count, CountItem(Item));
-		const int32 Stored = Chest->AddItem(Item, Owned);
-		RemoveItem(Item, Stored);
-		// An item that left the bag cannot stay in the hand or on the body.
-		for (int32 Index = 0; Index < Equipped.Num(); ++Index)
-		{
-			if (Equipped[Index] == Item && CountItem(Item) == 0)
-			{
-				Equipped[Index] = nullptr;
-				OnRep_Equipped();
-			}
-		}
+		// (What is in the hand or on the body is not in the bag, so it is never touched here.)
+		const int32 Stored = Chest->AddItem(Item, Owned, Wear);
+		RemoveItem(Item, Stored, Index);
 	}
 }
 
@@ -2879,6 +3061,7 @@ void UIoAInventoryComponent::Server_ReleaseDraw_Implementation(FVector_NetQuanti
 	{
 		Multicast_PlayHarvest(Bow->ShootMontage);
 	}
+	WearEquipped(EIoAEquipSlot::Hand, 1.f);
 }
 
 void UIoAInventoryComponent::OnRep_DrawingBow()

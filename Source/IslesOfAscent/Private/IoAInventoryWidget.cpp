@@ -121,7 +121,7 @@ void UIoAInventoryWidget::Refresh()
 				: Item->PlaceRecipe ? TEXT("Clique: posicionar")
 				: Item->EquipSlot == EIoAEquipSlot::Hand ? TEXT("Clique ou clique direito: equipar · 1-7: barra rápida")
 				: Item->IsWearable() ? TEXT("Clique ou clique direito: vestir") : TEXT("Arraste para reorganizar"));
-			Cell->SetItem(Item, Items[Index].Count);
+			Cell->SetItem(Item, Items[Index].Count, Items[Index].Wear);
 			TWeakObjectPtr<UIoAItemData> WeakItem = Item;
 			TWeakObjectPtr<UIoAItemSlotWidget> WeakCell = Cell;
 			Cell->OnHoverChanged = [this, WeakItem, WeakCell]
@@ -135,7 +135,7 @@ void UIoAInventoryWidget::Refresh()
 					HoveredItem = nullptr;
 				}
 			};
-			auto Use = [this, WeakInv, WeakItem]
+			auto Use = [this, WeakInv, WeakItem, Index]
 			{
 				UIoAItemData* Used = WeakItem.Get();
 				if (!WeakInv.IsValid() || !Used)
@@ -157,7 +157,7 @@ void UIoAInventoryWidget::Refresh()
 				}
 				else if (Used->IsWearable())
 				{
-					WeakInv->RequestEquip(Used);
+					WeakInv->RequestEquip(Used, Index);
 				}
 			};
 			Cell->OnLeftClick = Use;
@@ -217,7 +217,7 @@ void UIoAInventoryWidget::FillEquipColumn(UVerticalBox* Column, const TArray<EIo
 		Cell->SetPlaceholder(IoAUI::Glyph(IoAUI::SlotGlyph(EquipSlot)), IoAUI::SlotName(EquipSlot));
 		Cell->SetLabel(IoAUI::SlotName(EquipSlot));
 		Cell->Hint = FText::FromString(TEXT("Clique ou clique direito: tirar · arraste para a mochila"));
-		Cell->SetItem(Worn, 1);
+		Cell->SetItem(Worn, 1, Inv->GetEquippedWear(EquipSlot));
 		if (Worn)
 		{
 			auto TakeOff = [WeakInv, EquipSlot] { if (WeakInv.IsValid()) WeakInv->RequestUnequip(EquipSlot); };
@@ -229,7 +229,7 @@ void UIoAInventoryWidget::FillEquipColumn(UVerticalBox* Column, const TArray<EIo
 		{
 			if (WeakInv.IsValid() && Op->Source == EIoASlotSource::Bag && Op->Item && Op->Item->EquipSlot == EquipSlot)
 			{
-				WeakInv->RequestEquip(Op->Item);
+				WeakInv->RequestEquip(Op->Item, Op->Index);
 			}
 			RequestRefresh();
 		};

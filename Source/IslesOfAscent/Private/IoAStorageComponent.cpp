@@ -106,7 +106,7 @@ void UIoAStorageComponent::SetItems(const TArray<FIoAItemStack>& InItems)
 		while (Left > 0 && Items.Num() < GetCapacity())
 		{
 			const int32 Moved = FMath::Min(Left, FMath::Max(1, Stack.Item->MaxStack));
-			Items.Add({Stack.Item, Moved});
+			Items.Add({Stack.Item, Moved, Stack.Wear});
 			Left -= Moved;
 		}
 	}

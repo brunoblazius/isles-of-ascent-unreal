@@ -67,7 +67,7 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 					{
 						if (UIoAItemData* Item = Cast<UIoAItemData>(Stack.Item.TryLoad()))
 						{
-							Contents.Add({Item, Stack.Count});
+							Contents.Add({Item, Stack.Count, Stack.Wear});
 						}
 					}
 					Chest->SetItems(Contents);
@@ -84,7 +84,7 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 					{
 						if (UIoAItemData* Item = Cast<UIoAItemData>(Stack.Item.TryLoad()))
 						{
-							Output.Add({Item, Stack.Count});
+							Output.Add({Item, Stack.Count, Stack.Wear});
 						}
 					}
 					Station->Storage->SetItems(Output);
@@ -97,7 +97,7 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		}
 		for (const FIoASavedDrop& Drop : Loaded->Drops)
 		{
-			AIoADroppedItem::Place(&InWorld, Cast<UIoAItemData>(Drop.Stack.Item.TryLoad()), Drop.Stack.Count, Drop.Transform);
+			AIoADroppedItem::Place(&InWorld, Cast<UIoAItemData>(Drop.Stack.Item.TryLoad()), Drop.Stack.Count, Drop.Transform, Drop.Stack.Wear);
 		}
 	}
 
@@ -186,7 +186,7 @@ void UIoASaveSubsystem::SaveNow()
 			{
 				for (const FIoAItemStack& Stack : Chest->GetItems())
 				{
-					Saved.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
+					Saved.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count, Stack.Wear});
 				}
 			}
 			if (const AIoARainCollector* Collector = Cast<AIoARainCollector>(*It))
@@ -197,7 +197,7 @@ void UIoASaveSubsystem::SaveNow()
 			{
 				for (const FIoAItemStack& Stack : Station->Storage->GetItems())
 				{
-					Saved.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count});
+					Saved.Items.Add({FSoftObjectPath(Stack.Item.Get()), Stack.Count, Stack.Wear});
 				}
 			}
 			if (const AIoATannery* Tannery = Cast<AIoATannery>(*It))
@@ -210,7 +210,7 @@ void UIoASaveSubsystem::SaveNow()
 	{
 		if (It->GetItem())
 		{
-			Save->Drops.Add({{FSoftObjectPath(It->GetItem()), It->GetCount()}, It->GetActorTransform()});
+			Save->Drops.Add({{FSoftObjectPath(It->GetItem()), It->GetCount(), It->GetWear()}, It->GetActorTransform()});
 		}
 	}
 	if (const AIoADayCycle* Day = AIoADayCycle::Get(World))

@@ -30,10 +30,10 @@ public:
 	virtual float GetOpenReach() const { return 0.f; }
 
 	/** Server only. Adds as many as fit; returns how many were added. */
-	int32 AddItem(UIoAItemData* Item, int32 Count);
+	int32 AddItem(UIoAItemData* Item, int32 Count, float Wear = 0.f);
 
-	/** Server only. Removes up to Count; returns how many were removed. */
-	int32 RemoveItem(const UIoAItemData* Item, int32 Count);
+	/** Server only. Removes up to Count, from the stack at First before any other; returns how many were removed. */
+	int32 RemoveItem(const UIoAItemData* Item, int32 Count, int32 First = INDEX_NONE);
 
 	/** Server only (loading a world). */
 	void SetItems(const TArray<FIoAItemStack>& InItems);

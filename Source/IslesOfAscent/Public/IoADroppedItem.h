@@ -21,13 +21,14 @@ public:
 	AIoADroppedItem();
 
 	/** Server: throws Count of Item from Thrower's hands to just in front of it (joining an equal pile there). */
-	static AIoADroppedItem* Throw(AActor* Thrower, UIoAItemData* Item, int32 Count);
+	static AIoADroppedItem* Throw(AActor* Thrower, UIoAItemData* Item, int32 Count, float Wear = 0.f);
 
 	/** Server (loading a world): puts a stack back where it was. */
-	static AIoADroppedItem* Place(UWorld* World, UIoAItemData* Item, int32 Count, const FTransform& Where);
+	static AIoADroppedItem* Place(UWorld* World, UIoAItemData* Item, int32 Count, const FTransform& Where, float Wear = 0.f);
 
 	UIoAItemData* GetItem() const { return Stack.Item; }
 	int32 GetCount() const { return Stack.Count; }
+	float GetWear() const { return Stack.Wear; }
 
 	/** Server: takes Count away; the pile goes when it is empty. */
 	void Take(int32 Count);

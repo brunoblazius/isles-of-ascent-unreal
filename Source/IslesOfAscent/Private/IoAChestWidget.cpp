@@ -101,14 +101,14 @@ void UIoAChestWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FIoAItemSta
 			UIoAItemData* Item = Items[Index].Item;
 			const int32 Count = Items[Index].Count;
 			Cell->Hint = FText::FromString(bFromChest ? TEXT("Clique: passar para a mochila") : TEXT("Clique: guardar no baú"));
-			Cell->SetItem(Item, Count);
+			Cell->SetItem(Item, Count, Items[Index].Wear);
 			TWeakObjectPtr<UIoAItemData> WeakItem = Item;
-			auto Move = [this, WeakItem, Count, bFromChest]
+			auto Move = [this, WeakItem, Count, bFromChest, Index]
 			{
 				UIoAInventoryComponent* Inv = Inventory.Get();
 				if (Inv && Chest.IsValid() && WeakItem.IsValid())
 				{
-					Inv->RequestChestMove(Chest.Get(), WeakItem.Get(), Count, bFromChest);
+					Inv->RequestChestMove(Chest.Get(), WeakItem.Get(), Count, bFromChest, Index);
 				}
 			};
 			Cell->OnLeftClick = Move;
@@ -126,11 +126,11 @@ void UIoAChestWidget::FillGrid(UUniformGridPanel* Grid, const TArray<FIoAItemSta
 			{
 				if (bFromChest && Op->Source == EIoASlotSource::Bag)
 				{
-					Inv->RequestChestMove(Chest.Get(), Op->Item, Op->Count, false);
+					Inv->RequestChestMove(Chest.Get(), Op->Item, Op->Count, false, Op->Index);
 				}
 				else if (!bFromChest && Op->Source == EIoASlotSource::Chest && Op->SourceActor == Chest)
 				{
-					Inv->RequestChestMove(Chest.Get(), Op->Item, Op->Count, true);
+					Inv->RequestChestMove(Chest.Get(), Op->Item, Op->Count, true, Op->Index);
 				}
 				else if (!bFromChest && Op->Source == EIoASlotSource::Bag)
 				{

@@ -302,7 +302,26 @@ namespace IoAUI
 		return Box;
 	}
 
-	UWidget* MakeItemTooltip(UWidgetTree* Tree, const UIoAItemData* Item, int32 Count, const FText& Hint)
+	UWidget* MakeWearBar(UWidgetTree* Tree, const UIoAItemData* Item, float Wear, float Width)
+	{
+		if (!Item || !Item->WearsOut() || Wear <= 0.f)
+		{
+			return nullptr;
+		}
+		const float Left = FMath::Clamp(1.f - Wear / Item->MaxDurability, 0.f, 1.f);
+		UBorder* Back = Tree->ConstructWidget<UBorder>();
+		Back->SetBrush(RoundedBrush(FLinearColor(0.f, 0.f, 0.f, 0.75f), FLinearColor::Transparent, 2.f, 0.f));
+		Back->SetPadding(FMargin(1.f));
+		Back->SetHorizontalAlignment(HAlign_Left);
+		UBorder* Fill = Tree->ConstructWidget<UBorder>();
+		Fill->SetBrush(RoundedBrush(Left <= 0.15f ? Warning : Left <= 0.5f ? Gold : FLinearColor(0.2f, 0.55f, 0.2f, 1.f), FLinearColor::Transparent, 2.f, 0.f));
+		Back->SetContent(Sized(Tree, Fill, FMath::Max(2.f, (Width - 2.f) * Left), 4.f));
+		UWidget* Bar = Sized(Tree, Back, Width, 6.f);
+		Bar->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return Bar;
+	}
+
+	UWidget* MakeItemTooltip(UWidgetTree* Tree, const UIoAItemData* Item, int32 Count, const FText& Hint, float Wear)
 	{
 		UBorder* Card = Tree->ConstructWidget<UBorder>();
 		Card->SetBrush(RoundedBrush(FLinearColor(0.012f, 0.03f, 0.016f, 0.98f), Gold, 10.f, 1.4f));
@@ -330,6 +349,10 @@ namespace IoAUI
 			Lines->AddChildToVerticalBox(Sized(Tree, Description, 320.f, 0.f))->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
 		}
 		TArray<FString> Stats;
+		if (Item->WearsOut())
+		{
+			Stats.Add(FString::Printf(TEXT("Durabilidade: %d / %d"), FMath::CeilToInt(FMath::Max(0.f, Item->MaxDurability - Wear)), FMath::RoundToInt(Item->MaxDurability)));
+		}
 		if (Item->AttackDamage > 0.f)
 		{
 			Stats.Add(FString::Printf(TEXT("Dano: %d"), FMath::RoundToInt(Item->AttackDamage)));

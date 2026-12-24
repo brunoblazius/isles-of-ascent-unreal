@@ -280,6 +280,10 @@ void AIoAFishingFloat::Tick(float DeltaSeconds)
 				if (Caught && Inv)
 				{
 					Inv->AddItemOrDrop(Caught, 1);
+					if (Rod && Inv->GetEquipped(EIoAEquipSlot::Hand) == Rod)
+					{
+						Inv->WearEquipped(EIoAEquipSlot::Hand, 1.f);
+					}
 				}
 				Destroy();
 				return;

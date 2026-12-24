@@ -61,7 +61,7 @@ public:
 	void Setup(float InWidth, float InHeight = 0.f);
 
 	/** Item shown (null = empty cell, with the placeholder glyph and label when given). */
-	void SetItem(UIoAItemData* InItem, int32 InCount);
+	void SetItem(UIoAItemData* InItem, int32 InCount, float InWear = 0.f);
 
 	/** Faded icon and caption of an empty equipment slot or a drop area. */
 	void SetPlaceholder(UTexture2D* Glyph, const FText& Label);
@@ -106,6 +106,7 @@ private:
 	TObjectPtr<UIoAItemData> Item;
 
 	int32 Count = 0;
+	float Wear = 0.f;
 	float Width = 80.f;
 	float Height = 80.f;
 	bool bHovered = false;
@@ -134,4 +135,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> LabelText;
+
+	/** Durability left, along the bottom. */
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> WearHolder;
 };

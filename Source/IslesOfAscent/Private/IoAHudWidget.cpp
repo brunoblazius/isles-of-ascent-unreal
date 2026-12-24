@@ -548,6 +548,15 @@ void UIoAHudWidget::RefreshHotbar()
 				CountSlot->SetVerticalAlignment(VAlign_Bottom);
 			}
 		}
+		// The one in the hand, or the one the key would take out.
+		const int32 InBag = bSelected ? INDEX_NONE : Inv->MostWorn(Item);
+		const float Wear = bSelected ? Inv->GetEquippedWear(EIoAEquipSlot::Hand) : Inv->GetItems().IsValidIndex(InBag) ? Inv->GetItems()[InBag].Wear : 0.f;
+		if (UWidget* WearBar = IoAUI::MakeWearBar(WidgetTree, Item, Wear, 46.f))
+		{
+			UOverlaySlot* BarSlot = Stack->AddChildToOverlay(WearBar);
+			BarSlot->SetHorizontalAlignment(HAlign_Center);
+			BarSlot->SetVerticalAlignment(VAlign_Bottom);
+		}
 		UOverlaySlot* KeySlot = Stack->AddChildToOverlay(IoAUI::MakeText(WidgetTree, FText::AsNumber(Index + 1), 12, true,
 			bSelected ? IoAUI::Gold : IoAUI::TextDim));
 		KeySlot->SetHorizontalAlignment(HAlign_Left);

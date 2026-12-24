@@ -81,7 +81,10 @@ namespace IoAUI
 	UWidget* MakeFooter(UWidgetTree* Tree, const TArray<FText>& Hints);
 
 	/** Tooltip card for an item: name, kind, description, stats and an optional hint. */
-	UWidget* MakeItemTooltip(UWidgetTree* Tree, const UIoAItemData* Item, int32 Count, const FText& Hint = FText::GetEmpty());
+	UWidget* MakeItemTooltip(UWidgetTree* Tree, const UIoAItemData* Item, int32 Count, const FText& Hint = FText::GetEmpty(), float Wear = 0.f);
+
+	/** Durability left of Item, as a thin bar (null when it is new or never wears). */
+	UWidget* MakeWearBar(UWidgetTree* Tree, const UIoAItemData* Item, float Wear, float Width);
 
 	/** Sizes Content to Width x Height (<= 0 leaves that side free). */
 	UWidget* Sized(UWidgetTree* Tree, UWidget* Content, float Width, float Height);

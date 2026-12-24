@@ -168,6 +168,16 @@ void UIoAVitalsComponent::UpdateWarmth(float DeltaTime)
 	const AIoADayCycle* Day = AIoADayCycle::Get(this);
 	const float Night = Day ? Day->GetNightAmount() : 0.f;
 	float Cold = Night + Wetness * FMath::Max(Night, Rain);
+	// Cloth wears in the open: the night's cold, or rain falling on it. Handed over now and then, not every frame.
+	Exposure += bNearFire || bRoof ? 0.f : FMath::Max(Night, bRainedOn ? Rain : 0.f) * DeltaTime / 60.f;
+	if (Exposure >= 0.25f)
+	{
+		if (UIoAInventoryComponent* Worn = GetOwner()->FindComponentByClass<UIoAInventoryComponent>())
+		{
+			Worn->WearClothes(0.f, Exposure);
+		}
+		Exposure = 0.f;
+	}
 	if (bNearFire)
 	{
 		Chill = EIoAChill::Fire;
@@ -314,6 +324,10 @@ void UIoAVitalsComponent::TakeBlow(float Amount, const AActor* Attacker)
 	}
 	UIoAInventoryComponent* Inv = GetOwner()->FindComponentByClass<UIoAInventoryComponent>();
 	ApplyDamage(Amount * (1.f - (Inv ? Inv->GetBlowProtection() : 0.f)));
+	if (Inv)
+	{
+		Inv->WearClothes(1.f, 0.f);
+	}
 	if (bDead)
 	{
 		return;

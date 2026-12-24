@@ -850,6 +850,10 @@ void UIoABuildComponent::Server_Place_Implementation(UIoARecipeData* Recipe, FTr
 	}
 	Inv->AddKnowledge(Inv->PointsPerCraft);
 	Inv->PlayToolSwing();
+	if (HasBuildTool())
+	{
+		Inv->WearEquipped(EIoAEquipSlot::Hand, 1.f);
+	}
 }
 
 void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
@@ -863,9 +867,10 @@ void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
 	// A chest is emptied into the bag first; one whose contents do not fit stays up.
 	if (AIoAChest* Chest = Cast<AIoAChest>(Piece); Chest && Chest->GetItems().Num() > 0)
 	{
-		for (const FIoAItemStack& Stack : TArray<FIoAItemStack>(Chest->GetItems()))
+		for (int32 Index = Chest->GetItems().Num() - 1; Index >= 0; --Index)
 		{
-			Chest->RemoveItem(Stack.Item, Inv->AddItem(Stack.Item, Stack.Count));
+			const FIoAItemStack Stack = Chest->GetItems()[Index];
+			Chest->RemoveItem(Stack.Item, Inv->AddItem(Stack.Item, Stack.Count, Stack.Wear), Index);
 		}
 		if (Chest->GetItems().Num() > 0)
 		{
@@ -900,4 +905,5 @@ void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
 	}
 	Piece->Destroy();
 	Inv->PlayToolSwing();
+	Inv->WearEquipped(EIoAEquipSlot::Hand, 1.f);
 }
