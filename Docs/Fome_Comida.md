@@ -11,6 +11,7 @@
 | Frutinhas | +6 | – | **E** nos arbustos com frutinhas vermelhas: 3 + 1 Fibra, voltam em 10 min |
 | Coco | +15 | +25 | **E** embaixo do coqueiro: 3 cocos, o cacho volta em 15 min. Sobra uma **Cuia** vazia |
 | Carne Assada | +40 | – | Carne de javali ou de galinha-do-mato na Fogueira (ver `Caca.md`) |
+| Peixe Assado | +25 | – | Peixe do mar na Fogueira (ver `Pesca.md`) |
 | Carne Crua | não dá para comer | – | Asse antes |
 
 ## Na ilha

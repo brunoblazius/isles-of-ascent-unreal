@@ -455,6 +455,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ReleaseUseTool() { OnUseToolReleased(); }
 
+	/** The line this player has in the water (every machine), or null. */
+	class AIoAFishingFloat* GetFishingFloat() const { return FishingFloat; }
+
+	/** With a rod in the hand: does the crosshair point at sea a line can reach (owner; for the prompt)? */
+	bool CanCastLine() const;
+
 	/** A landed arrow next to the player (E picks it up). */
 	class AIoAArrow* ArrowInReach() const;
 
@@ -501,6 +507,19 @@ private:
 	/** Replicated: the aim pose and the crosshair follow it. */
 	UPROPERTY(ReplicatedUsing = OnRep_DrawingBow)
 	bool bDrawingBow = false;
+
+	/** Fishing: casts towards the crosshair, or brings the line in. */
+	void UseFishingRod();
+	bool FindFishingSpot(FVector& OutSpot, float& OutDepth) const;
+
+	UFUNCTION(Server, Reliable)
+	void Server_CastLine(FVector_NetQuantize Aim);
+
+	UFUNCTION(Server, Reliable)
+	void Server_ReelLine();
+
+	UPROPERTY(Replicated)
+	TObjectPtr<class AIoAFishingFloat> FishingFloat = nullptr;
 
 	/** The arrow on the string while drawing (every machine; only a look). */
 	UPROPERTY(Transient)

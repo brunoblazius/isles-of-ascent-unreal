@@ -29,6 +29,7 @@
 #include "IoASaveFiles.h"
 #include "IoAUIStyle.h"
 #include "IoAWeather.h"
+#include "IoAFishingFloat.h"
 #include "IoADayCycle.h"
 #include "IoARainCollector.h"
 #include "IoATannery.h"
@@ -327,6 +328,23 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
+	}
+
+	// A rod in the hand: the line comes before what E would do.
+	const UIoAItemData* InHand = Inv && !bPanelOpen ? Inv->GetEquipped(EIoAEquipSlot::Hand) : nullptr;
+	if (InHand && InHand->bIsFishingRod)
+	{
+		const AIoAFishingFloat* Float = Inv->GetFishingFloat();
+		const bool bLine = IsValid(Float) && !Float->IsReeling();
+		if (bLine || (!IsValid(Float) && Inv->CanCastLine()))
+		{
+			const bool bBite = bLine && Float->IsBiting();
+			PromptKey->SetText(FText::FromString(TEXT("Clique")));
+			PromptText->SetText(FText::FromString(bBite ? TEXT("Fisgou! Puxe agora!") : bLine ? TEXT("Esperando o peixe... (recolher a linha)") : TEXT("Lançar a linha")));
+			PromptText->SetColorAndOpacity(FSlateColor(bBite ? IoAUI::Gold : bLine ? IoAUI::TextDim : IoAUI::Text));
+			Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+			return;
+		}
 	}
 
 	if (const AIoADoor* Door = Build && !bPanelOpen ? Build->DoorInView() : nullptr)

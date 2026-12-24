@@ -45,6 +45,8 @@
 #include "TimerManager.h"
 #include "IoAArrow.h"
 #include "IoADroppedItem.h"
+#include "IoAFishingFloat.h"
+#include "IoABoat.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -693,6 +695,11 @@ void UIoAInventoryComponent::OnUseToolPressed()
 		StartDraw();
 		return;
 	}
+	if (const UIoAItemData* Held = GetEquipped(EIoAEquipSlot::Hand); Held && Held->bIsFishingRod)
+	{
+		UseFishingRod();
+		return;
+	}
 	// In build mode the click places (or takes down) a piece instead of swinging at resources.
 	UIoABuildComponent* Build = GetOwner()->FindComponentByClass<UIoABuildComponent>();
 	if (Build && Build->HandlePrimary())
@@ -820,6 +827,7 @@ void UIoAInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, UnlockedTiers, COND_OwnerOnly);
 	// The owner predicts its own draw.
 	DOREPLIFETIME_CONDITION(UIoAInventoryComponent, bDrawingBow, COND_SkipOwner);
+	DOREPLIFETIME(UIoAInventoryComponent, FishingFloat);
 }
 
 int32 UIoAInventoryComponent::CountItem(const UIoAItemData* Item) const
@@ -2650,6 +2658,87 @@ void UIoAInventoryComponent::Server_BoatState_Implementation(AIoABoat* Boat, FIo
 	if (Boat && Boat->GetPilot() == GetOwner())
 	{
 		Boat->ReceiveState(State);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fishing: a click casts, a click on the bite lands the fish (see AIoAFishingFloat).
+
+bool UIoAInventoryComponent::FindFishingSpot(FVector& OutSpot, float& OutDepth) const
+{
+	const UIoAItemData* Rod = GetEquipped(EIoAEquipSlot::Hand);
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const APlayerController* PC = Character ? Cast<APlayerController>(Character->GetController()) : nullptr;
+	float Sea = 0.f;
+	if (!Rod || !Rod->bIsFishingRod || !PC || !PC->PlayerCameraManager || PilotedBoat() || Character->GetCharacterMovement()->IsSwimming()
+		|| !AIoABoat::WaterSurfaceAt(GetWorld(), Character->GetActorLocation(), false, Sea))
+	{
+		return false;
+	}
+	// Where the view meets the sea; looking level or up casts as far as it goes.
+	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+	const FVector View = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	const FVector Far = Character->GetActorLocation() + View.GetSafeNormal2D() * Rod->CastRange;
+	const FVector Aim = View.Z < -0.02f && Eye.Z > Sea ? Eye + View * ((Sea - Eye.Z) / View.Z) : Far;
+	return AIoAFishingFloat::FindSpot(Character, Rod, Aim, OutSpot, OutDepth);
+}
+
+bool UIoAInventoryComponent::CanCastLine() const
+{
+	FVector Spot;
+	float Depth = 0.f;
+	return FindFishingSpot(Spot, Depth);
+}
+
+void UIoAInventoryComponent::UseFishingRod()
+{
+	if (IsAnyScreenOpen())
+	{
+		return;
+	}
+	if (IsValid(FishingFloat))
+	{
+		if (!FishingFloat->IsReeling() && !FishingFloat->IsFlying())
+		{
+			Server_ReelLine();
+		}
+		return;
+	}
+	FVector Spot;
+	float Depth = 0.f;
+	if (!FindFishingSpot(Spot, Depth))
+	{
+		OnNotice.Broadcast(FText::FromString(TEXT("Mire no mar para lançar a linha")));
+		return;
+	}
+	Server_CastLine(Spot);
+}
+
+void UIoAInventoryComponent::Server_CastLine_Implementation(FVector_NetQuantize Aim)
+{
+	UIoAItemData* Rod = GetEquipped(EIoAEquipSlot::Hand);
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	FVector Spot;
+	float Depth = 0.f;
+	if (IsValid(FishingFloat) || !Rod || !Rod->bIsFishingRod || !Character || (Vitals && Vitals->IsDead()) || PilotedBoat()
+		|| Character->GetCharacterMovement()->IsSwimming() || !AIoAFishingFloat::FindSpot(Character, Rod, Aim, Spot, Depth))
+	{
+		return;
+	}
+	Character->SetActorRotation(FRotator(0.f, (Spot - Character->GetActorLocation()).Rotation().Yaw, 0.f));
+	FishingFloat = AIoAFishingFloat::CastLine(Character, Rod, Spot, Depth);
+	if (Rod->UseMontage)
+	{
+		Multicast_PlayHarvest(Rod->UseMontage);
+	}
+}
+
+void UIoAInventoryComponent::Server_ReelLine_Implementation()
+{
+	if (IsValid(FishingFloat))
+	{
+		FishingFloat->Reel();
 	}
 }
 

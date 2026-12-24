@@ -249,6 +249,61 @@ public:
 
 	bool IsRangedWeapon() const { return AmmoItem != nullptr; }
 
+	/** A fishing rod: a click casts the line onto the sea, and another lands the fish when it bites. StringMesh is the line. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	bool bIsFishingRod = false;
+
+	/** Where the line leaves the rod, on HeldMesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
+	FVector RodTip = FVector(0.f, 0.f, 170.f);
+
+	/** How far it casts (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod", ClampMin = 200))
+	float CastRange = 1100.f;
+
+	/** Seconds until a fish bites, at least and at most. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod", ClampMin = 0.5))
+	float BiteMinSeconds = 5.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod", ClampMin = 0.5))
+	float BiteMaxSeconds = 14.f;
+
+	/** Seconds the fish stays on the hook. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod", ClampMin = 0.3))
+	float BiteWindow = 1.6f;
+
+	/** What bites. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
+	TObjectPtr<UIoAItemData> Catch = nullptr;
+
+	/** What may bite instead where the sea is at least DeepWater deep. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
+	TObjectPtr<UIoAItemData> DeepCatch = nullptr;
+
+	/** Depth DeepCatch needs (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod", ClampMin = 0))
+	float DeepWater = 300.f;
+
+	/** Chance (0..1) of DeepCatch in deep water. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod", ClampMin = 0, ClampMax = 1))
+	float DeepChance = 0.4f;
+
+	/** The float. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
+	TObjectPtr<UStaticMesh> FloatMesh = nullptr;
+
+	/** The float landing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
+	TObjectPtr<class USoundBase> SplashSound = nullptr;
+
+	/** A fish pulling the float under. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
+	TObjectPtr<class USoundBase> BiteSound = nullptr;
+
+	/** The line leaving the water. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
+	TObjectPtr<class USoundBase> ReelSound = nullptr;
+
 	/** In the hand, opens the build menu (right click) and places pieces (left click). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bIsBuildTool = false;
