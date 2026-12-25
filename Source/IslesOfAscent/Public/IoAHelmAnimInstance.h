@@ -5,6 +5,7 @@
 #include "IoAHelmAnimInstance.generated.h"
 
 class UAnimSequence;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
 
 /**
@@ -24,6 +25,17 @@ public:
 
 	/** Above 0 the pilot sits on a bench this high (cm above the feet), legs forward. */
 	float SeatHeight = 0.f;
+
+	/** The board is a rudder with a tiller, held at TillerGrip (its own space) instead of at the top. */
+	bool bTiller = false;
+	FVector TillerGrip = FVector::ZeroVector;
+
+	/** The left hand holds the rope tied to this sail's corner (none: the hand hangs free). */
+	TWeakObjectPtr<UStaticMeshComponent> Sail;
+	FVector SailClew = FVector::ZeroVector;
+
+	/** Middle of the curled middle finger of the visible body, where a held bar or rope goes. Side is "l" or "r". */
+	static FVector FistLocation(const USkeletalMeshComponent* Body, const TCHAR* Side);
 
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> Idle;

@@ -162,6 +162,21 @@ void UIoAHudWidget::BuildTree()
 	BreathRow->SetVisibility(ESlateVisibility::Collapsed);
 	Place(Vitals, FVector2D(0.f, 1.f), FVector2D(28.f, -64.f));
 
+	// Sailing: where the wind blows on the screen (up = away from the camera) and what it does to the boat.
+	UBorder* WindPanel = IoAUI::MakePanel(WidgetTree, FMargin(14.f, 6.f), 10.f);
+	UHorizontalBox* WindRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	WindPanel->SetContent(WindRow);
+	WindArrow = IoAUI::MakeImage(WidgetTree, IoAUI::Glyph(TEXT("Vento")), 34.f);
+	WindArrow->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	WindRow->AddChildToHorizontalBox(WindArrow)->SetVerticalAlignment(VAlign_Center);
+	WindText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 15, true);
+	UHorizontalBoxSlot* WindSlot = WindRow->AddChildToHorizontalBox(WindText);
+	WindSlot->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
+	WindSlot->SetVerticalAlignment(VAlign_Center);
+	Wind = WindPanel;
+	Wind->SetVisibility(ESlateVisibility::Collapsed);
+	Place(Wind, FVector2D(0.5f, 0.f), FVector2D(0.f, 58.f));
+
 	// Test saves: whatever is done here stays in the Teste_ copies, not in the player's world.
 	if (IoASaveFiles::IsTestMode())
 	{
@@ -173,6 +188,32 @@ void UIoAHudWidget::BuildTree()
 	HotbarRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Place(HotbarRow, FVector2D(0.5f, 1.f), FVector2D(0.f, -20.f));
 	RefreshHotbar();
+}
+
+void UIoAHudWidget::RefreshWind(const AIoABoat* Boat)
+{
+	const AIoAWeather* Weather = Boat && Boat->IsSailboat() ? AIoAWeather::Get(this) : nullptr;
+	if (!Wind || !Weather)
+	{
+		if (Wind)
+		{
+			Wind->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		return;
+	}
+	const FVector Blowing = Weather->GetWind();
+	const float Camera = GetOwningPlayer() ? GetOwningPlayer()->GetControlRotation().Yaw : 0.f;
+	WindArrow->SetRenderTransformAngle(FMath::FindDeltaAngleDegrees(Camera, Blowing.Rotation().Yaw));
+	float Angle, Strength;
+	Boat->WindOnBoat(Angle, Strength);
+	const float Pull = AIoABoat::SailPull(Angle);
+	const TCHAR* Say = Pull < 0.35f ? TEXT("Contra o vento: vire o barco") : FMath::Abs(Angle) < 50.f ? TEXT("Vento a favor") : TEXT("Vento de lado");
+	const FLinearColor Color = Pull < 0.35f ? IoAUI::Warning : Pull > 0.8f ? IoAUI::Gold : IoAUI::Text;
+	const TCHAR* Force = Strength < 0.3f ? TEXT("fraco") : Strength < 0.6f ? TEXT("médio") : TEXT("forte");
+	WindText->SetText(FText::FromString(FString::Printf(TEXT("%s  (%s)"), Say, Force)));
+	WindText->SetColorAndOpacity(FSlateColor(Color));
+	WindArrow->SetColorAndOpacity(Color);
+	Wind->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void UIoAHudWidget::SetPanelOpen(bool bOpen)
@@ -258,6 +299,7 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		BreathRow->SetVisibility(bShowBreath ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
+	RefreshWind(!bPanelOpen && Inventory.IsValid() ? Inventory->PilotedBoat() : nullptr);
 	if (const AIoADayCycle* Day = ClockText ? AIoADayCycle::Get(this) : nullptr)
 	{
 		const int32 Minutes = FMath::FloorToInt32(Day->GetHour() * 60.f / 10.f) * 10;
@@ -324,7 +366,8 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (const AIoABoat* Piloted = Inv && !bPanelOpen ? Inv->PilotedBoat() : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(TEXT("Sair da {0}   (W/S: remar, A/D: virar)")), Piloted->GetDisplayName()));
+		PromptText->SetText(FText::Format(FText::FromString(Piloted->IsSailboat() ? TEXT("Sair {0} {1}   (W: velejar, S: ré, A/D: leme)")
+			: TEXT("Sair {0} {1}   (W/S: remar, A/D: virar)")), FText::FromString(Piloted->HasMasculineName() ? TEXT("do") : TEXT("da")), Piloted->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
@@ -401,7 +444,8 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (const AIoAChest* Chest = Inv && !bPanelOpen ? Inv->ChestInReach() : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(Chest->IsA<AIoABoat>() ? TEXT("Abrir baú da {0}") : TEXT("Abrir {0}")), Chest->GetDisplayName()));
+		const AIoABoat* Hold = Cast<AIoABoat>(Chest);
+		PromptText->SetText(FText::Format(FText::FromString(!Hold ? TEXT("Abrir {0}") : Hold->HasMasculineName() ? TEXT("Abrir baú do {0}") : TEXT("Abrir baú da {0}")), Chest->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
@@ -449,7 +493,8 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 			return;
 		}
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(TEXT("Remar na {0}")), Boat->GetDisplayName()));
+		PromptText->SetText(FText::Format(FText::FromString(Boat->IsSailboat() ? TEXT("Velejar {0} {1}") : TEXT("Remar {0} {1}")),
+			FText::FromString(Boat->HasMasculineName() ? TEXT("no") : TEXT("na")), Boat->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;

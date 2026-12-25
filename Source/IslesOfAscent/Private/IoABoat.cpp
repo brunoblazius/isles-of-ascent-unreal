@@ -1,6 +1,7 @@
 #include "IoABoat.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -86,6 +87,19 @@ AIoABoat::AIoABoat()
 	Sail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Sail->SetCanEverAffectNavigation(false);
 	Sail->SetVisibility(false);
+
+	Pennant = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pennant"));
+	Sheet = CreateDefaultSubobject<USplineMeshComponent>(TEXT("Sheet"));
+	SheetTail = CreateDefaultSubobject<USplineMeshComponent>(TEXT("SheetTail"));
+	Jib = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Jib"));
+	for (UStaticMeshComponent* Part : { Pennant.Get(), Jib.Get(), static_cast<UStaticMeshComponent*>(Sheet.Get()), static_cast<UStaticMeshComponent*>(SheetTail.Get()) })
+	{
+		Part->SetupAttachment(Mesh);
+		Part->SetMobility(EComponentMobility::Movable);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCanEverAffectNavigation(false);
+		Part->SetVisibility(false);
+	}
 }
 
 bool AIoABoat::WaterSurfaceAt(const UWorld* World, const FVector& Location, bool bWaves, float& OutZ)
@@ -154,7 +168,19 @@ void AIoABoat::ApplyBoatData()
 		SeatHeight = Data->SeatHeight;
 		RudderTilt = Data->RudderTilt;
 		PaddleStroke = Data->PaddleStroke;
+		RudderSwing = Data->RudderSwing;
 		SailSwing = Data->SailSwing;
+		HeadwindSpeed = Data->SailMesh ? Data->HeadwindSpeed : 0.f;
+		Rudder->SetStaticMesh(Data->RudderMesh ? Data->RudderMesh.Get() : GetDefault<AIoABoat>()->Rudder->GetStaticMesh().Get());
+		Pennant->SetStaticMesh(Data->PennantMesh);
+		Pennant->SetRelativeLocation(Data->PennantSpot);
+		Pennant->SetVisibility(Data->PennantMesh != nullptr);
+		Jib->SetStaticMesh(Data->JibMesh);
+		Jib->SetRelativeLocation(Data->JibSpot);
+		Jib->SetVisibility(Data->JibMesh != nullptr);
+		Sheet->SetStaticMesh(Data->SheetMesh);
+		SheetTail->SetStaticMesh(Data->SheetMesh);
+		Sheet->SetVisibility(Data->SheetMesh != nullptr);
 		WindBoost = Data->SailMesh ? Data->WindBoost : 0.f;
 		Sail->SetStaticMesh(Data->SailMesh);
 		Sail->SetRelativeLocation(Data->SailSpot);
@@ -206,6 +232,12 @@ FText AIoABoat::GetDisplayName() const
 {
 	const UIoARecipeData* Built = GetRecipe();
 	return Built && Built->Result && !Built->Result->DisplayName.IsEmpty() ? Built->Result->DisplayName : FText::FromString(TEXT("Jangada"));
+}
+
+bool AIoABoat::HasMasculineName() const
+{
+	const UIoABoatData* Data = GetBoatData();
+	return Data && Data->bMasculineName;
 }
 
 void AIoABoat::BeginPlay()
@@ -482,6 +514,7 @@ void AIoABoat::Tick(float DeltaSeconds)
 	UpdateRudder(DeltaSeconds);
 	UpdateSail(DeltaSeconds);
 	UpdatePilotPose();
+	UpdateSheet();
 }
 
 void AIoABoat::UpdatePilotPose()
@@ -500,6 +533,11 @@ void AIoABoat::UpdatePilotPose()
 	if (UIoAHelmAnimInstance* Helm = Cast<UIoAHelmAnimInstance>(Leader->GetAnimInstance()))
 	{
 		Helm->Board = Rudder;
+		const UIoABoatData* Data = GetBoatData();
+		Helm->bTiller = Data && Data->RudderMesh;
+		Helm->TillerGrip = Data ? Data->TillerGrip : FVector::ZeroVector;
+		Helm->Sail = Data && Data->SheetMesh ? Sail.Get() : nullptr;
+		Helm->SailClew = Data ? Data->SailClew : FVector::ZeroVector;
 		Helm->SeatHeight = SeatHeight * Mesh->GetRelativeScale3D().Z;
 	}
 }
@@ -509,6 +547,11 @@ void AIoABoat::UpdateRudder(float DeltaSeconds)
 	// Like a tiller: the handle goes the opposite way of the turn (left to turn right). Everyone has TurnRate.
 	const float Turn = TurnSpeed > 0.f ? FMath::Clamp(Local.TurnRate / TurnSpeed, -1.f, 1.f) : 0.f;
 	RudderAngle = DeltaSeconds > 0.f ? FMath::FInterpTo(RudderAngle, -Turn * RudderSwing, DeltaSeconds, 6.f) : -Turn * RudderSwing;
+	if (const UIoABoatData* Data = GetBoatData(); Data && Data->RudderMesh)
+	{
+		Rudder->SetRelativeRotation(FRotator(0.f, RudderAngle, 0.f));  // hinged on the sternpost: it only turns
+		return;
+	}
 	// The board stands up along Z with its blade across Y: turn the blade along the keel, lean the handle forward
 	// towards the pilot, then swing it around the lashing.
 	const FQuat Blade(FVector::UpVector, UE_HALF_PI);
@@ -539,8 +582,22 @@ void AIoABoat::WindOnBoat(float& OutAngle, float& OutStrength) const
 	}
 }
 
+float AIoABoat::SailPull(float Angle)
+{
+	// Off: how far the bow is from pointing straight into the wind.
+	const float Off = 180.f - FMath::Abs(FRotator::NormalizeAxis(Angle));
+	// Nothing within 30 degrees of the wind (hence the zigzag), full from the side, a little less from right behind.
+	return FMath::SmoothStep(30.f, 85.f, Off) * FMath::GetMappedRangeValueClamped(FVector2D(135.f, 180.f), FVector2D(1.f, 0.88f), Off);
+}
+
 float AIoABoat::GetWindSpeed() const
 {
+	if (IsSailboat())
+	{
+		float Angle, Strength;
+		WindOnBoat(Angle, Strength);
+		return FMath::Lerp(HeadwindSpeed, MaxSpeed * (1.f + WindBoost * Strength), SailPull(Angle));
+	}
 	if (WindBoost <= 0.f)
 	{
 		return MaxSpeed;
@@ -561,6 +618,15 @@ void AIoABoat::UpdateSail(float DeltaSeconds)
 	float Angle, Strength;
 	WindOnBoat(Angle, Strength);
 	SailTime += DeltaSeconds;
+	if (Pennant->IsVisible())
+	{
+		Pennant->SetRelativeRotation(FRotator(-14.f * (1.f - Strength), Angle + FMath::Sin(SailTime * (4.f + 5.f * Strength)) * 7.f, 0.f));
+	}
+	if (IsSailboat())
+	{
+		UpdateBoom(DeltaSeconds, Angle, Strength);
+		return;
+	}
 	// A square sail turns round the mast to catch the wind, as far as the rigging lets it.
 	const float Target = FMath::Clamp(Angle, -SailSwing, SailSwing);
 	SailYaw = FMath::FInterpTo(SailYaw, Target, DeltaSeconds, 1.2f);
@@ -571,6 +637,89 @@ void AIoABoat::UpdateSail(float DeltaSeconds)
 	// Full: it bellies forward a little (pitch), more with a stronger wind.
 	const float Belly = -4.f * Strength * (1.f - Luff);
 	Sail->SetRelativeRotation(FRotator(Belly, SailYaw + Flap, 0.f));
+}
+
+void AIoABoat::UpdateBoom(float DeltaSeconds, float Angle, float Strength)
+{
+	// The boom points aft (180): the wind pushes it to leeward and the sheet holds it about halfway there.
+	const float Free = FRotator::NormalizeAxis(Angle - 180.f);
+	float Target = FMath::Clamp(Free * 0.45f, -SailSwing, SailSwing);
+	if (FMath::Abs(Free) > 165.f && Target * SailYaw < 0.f)
+	{
+		Target = -Target;  // wind from right behind: stay on this side instead of slamming across at every gust
+	}
+	SailYaw = FMath::FInterpTo(SailYaw, Target, DeltaSeconds, 1.6f);
+	const float Luff = FMath::GetMappedRangeValueClamped(FVector2D(20.f, 45.f), FVector2D(1.f, 0.f), FMath::Abs(Free));
+	const float Flap = FMath::Sin(SailTime * 9.f) * 3.5f * Luff * (0.4f + Strength)
+		+ FMath::Sin(SailTime * 1.7f) * 1.2f * Strength * (1.f - Luff);
+	// The mesh bellies to port (-Y), where the boom goes with a positive yaw; mirrored on the other tack.
+	const float Side = FMath::Abs(SailYaw) < 1.f ? SailSide : FMath::Sign(SailYaw);
+	SailSide = FMath::FInterpConstantTo(SailSide, Side, DeltaSeconds, 3.f);
+	const float Width = FMath::Abs(SailSide) < 0.1f ? (Side < 0.f ? -0.1f : 0.1f) : SailSide;
+	const UIoABoatData* Data = GetBoatData();
+	const float Lean = FMath::DegreesToRadians(Data ? Data->MastLean : 0.f);
+	const FVector Mast(-FMath::Sin(Lean), 0.f, FMath::Cos(Lean));
+	Sail->SetRelativeRotation(FQuat(Mast, FMath::DegreesToRadians(SailYaw + Flap)));
+	auto Belly = [](UStaticMeshComponent* Cloth, float NewWidth)
+	{
+		const bool bMirrored = Cloth->GetRelativeScale3D().Y * NewWidth < 0.f;
+		Cloth->SetRelativeScale3D(FVector(1.f, NewWidth, 1.f));
+		if (bMirrored)
+		{
+			Cloth->MarkRenderStateDirty();  // its cached draw commands keep the old winding: the ropes would show inside out
+		}
+	};
+	Belly(Sail, Width);
+	if (Jib->IsVisible())
+	{
+		// Shivers with the wind in front, and is fuller the stronger it blows.
+		Belly(Jib, Width * (0.8f + 0.45f * Strength) * (1.f - 0.5f * Luff + 0.12f * Luff * FMath::Sin(SailTime * 13.f)));
+	}
+}
+
+void AIoABoat::UpdateSheet()
+{
+	const UIoABoatData* Data = GetBoatData();
+	if (!Data || !Data->SheetMesh)
+	{
+		SheetTail->SetVisibility(false);
+		return;
+	}
+	const FTransform& Hull = Mesh->GetComponentTransform();
+	const FVector Clew = Hull.InverseTransformPosition(Sail->GetComponentTransform().TransformPosition(Data->SailClew));
+	FVector Hand = Data->SheetRest, Waist = Data->SheetRest;
+	bool bHeld = false;
+	if (Pilot)
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> Bodies(Pilot);
+		for (const USkeletalMeshComponent* Body : Bodies)
+		{
+			if (Body->GetFName() == TEXT("StylizedMesh") && Body->DoesSocketExist(TEXT("middle_02_l")))
+			{
+				Hand = Hull.InverseTransformPosition(UIoAHelmAnimInstance::FistLocation(Body, TEXT("l")));
+				Waist = Hull.InverseTransformPosition(Body->GetSocketLocation(TEXT("pelvis"))) + FVector(15.f, 0.f, 8.f);
+				if (!Data->SheetBlock.IsZero())
+				{
+					Waist = Data->SheetBlock;
+				}
+				bHeld = true;
+				break;
+			}
+		}
+	}
+	auto Lay = [](USplineMeshComponent* Rope, const FVector& From, const FVector& To, float Sag)
+	{
+		const FVector Along = To - From;
+		const FVector Down(0.f, 0.f, -Sag * 4.f);
+		Rope->SetStartAndEnd(From, Along + Down, To, Along - Down, true);
+	};
+	// Taut while it is held, hanging a little when it is only made fast.
+	Lay(Sheet, Clew, Hand, bHeld ? 4.f : 14.f);
+	SheetTail->SetVisibility(bHeld);
+	if (bHeld)
+	{
+		Lay(SheetTail, Hand, Waist, 9.f);
+	}
 }
 
 void AIoABoat::Float(float DeltaSeconds)

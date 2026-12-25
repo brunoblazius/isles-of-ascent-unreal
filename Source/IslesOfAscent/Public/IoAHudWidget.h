@@ -105,6 +105,18 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> Crosshair;
 
+	/** Wind arrow, shown while sailing. */
+	void RefreshWind(const class AIoABoat* Boat);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> Wind;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> WindArrow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> WindText;
+
 	/** Arrows left, under the crosshair while a bow is in hand. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> AmmoText;

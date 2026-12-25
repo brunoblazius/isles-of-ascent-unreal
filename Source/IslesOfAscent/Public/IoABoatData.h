@@ -84,6 +84,63 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
 	float WindBoost = 0.f;
 
+	/**
+	 * Above 0: a triangular sail trailing aft of the mast (a sailing boat) instead of a square one. This is the top
+	 * speed straight into the wind; from the side or behind it reaches MaxSpeed, plus WindBoost in a strong wind.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail", meta = (ClampMin = 0))
+	float HeadwindSpeed = 0.f;
+
+	/** How far the mast leans aft (deg): the triangular sail swings round it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	float MastLean = 0.f;
+
+	/** The sail's free corner, from its pivot: the sheet (the pilot's rope) is tied there. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	FVector SailClew = FVector::ZeroVector;
+
+	/** Rope from the sail's corner to the pilot's left hand, 1 m along +X, bent like a spline (none: no rope). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	TObjectPtr<UStaticMesh> SheetMesh = nullptr;
+
+	/** Where that rope is made fast while nobody sails (hull units). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	FVector SheetRest = FVector::ZeroVector;
+
+	/** Block on the rail where the rope goes on to from the pilot's hand (zero: round the waist). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	FVector SheetBlock = FVector::ZeroVector;
+
+	/** Small sail before the mast; it only bellies to the wind's side (none: no such sail). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	TObjectPtr<UStaticMesh> JibMesh = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	FVector JibSpot = FVector::ZeroVector;
+
+	/** Cloth strip on the masthead showing where the wind blows; it streams along +X. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	TObjectPtr<UStaticMesh> PennantMesh = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sail")
+	FVector PennantSpot = FVector::ZeroVector;
+
+	/** A hinged rudder with a tiller instead of the loose steering board (its pivot on the hinge, at RudderSpot). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMesh> RudderMesh = nullptr;
+
+	/** Where the hand holds that tiller, from the hinge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	FVector TillerGrip = FVector::ZeroVector;
+
+	/** How far the handle swings to the side at a full turn (deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	float RudderSwing = 25.f;
+
+	/** Portuguese article for its name: "do Veleiro" instead of "da Canoa". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	bool bMasculineName = false;
+
 	/** Recipe that turns this boat, on the water, into the next one (hammer in hand, E). Its placeable is the new boat. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	TObjectPtr<UIoARecipeData> UpgradeTo = nullptr;

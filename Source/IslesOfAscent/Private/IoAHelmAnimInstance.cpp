@@ -22,6 +22,10 @@ namespace
 	constexpr float SeatedFeet = 15.f;   // each foot, outwards from the middle (cm)
 	constexpr float SeatedToes = 8.f;    // toes outwards (deg)
 	constexpr float HandOnThigh = 13.5f; // wrist of the free hand above the thigh bone (cm)
+	constexpr float SailCrouch = 9.f;    // braced against the sheet: knees bent (cm)
+	constexpr float SailStride = 19.f;   // left foot forward, right foot back (cm)
+	constexpr float SheetReach = 51.f;   // left fist in front of its shoulder (cm)
+	constexpr float SheetDrop = 6.f;    // and below it (cm)
 	constexpr float KnucklesOnThigh = 11.f;  // the same for the visible body's knuckles (cm)
 
 	FCompactPoseBoneIndex Bone(const FBoneContainer& Bones, const TCHAR* Name)
@@ -94,6 +98,15 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 	FVector Handle = FVector::ZeroVector;
 	FVector Grip = FVector(-8.f, 0.f, 0.f);
 	bool bHasHandle = false;
+	bool bTiller = false;
+	/** Direction from the pilot to the sail's corner (component space), and the left fist like Grip and Correction. */
+	FVector ToSail = FVector(0.f, 1.f, 0.f);
+	bool bHoldsSheet = false;
+	FVector SheetGrip = FVector(8.f, 0.f, 0.f);
+	FVector SheetFist = FVector::ZeroVector;
+	bool bSheetMeasured = false;
+	FVector SheetAim = FVector::ZeroVector;
+	FVector SheetCorrection = FVector::ZeroVector;
 	float SeatHeight = 0.f;
 	/** Added to the aim until the visible fist is on the handle: the retarget does not copy positions exactly. */
 	FVector Correction = FVector::ZeroVector;
@@ -119,9 +132,21 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 		{
 			return;
 		}
+		bTiller = Helm->bTiller;
 		const float Top = Board->GetStaticMesh()->GetBoundingBox().Max.Z - HandleInset;
-		const FVector World = Board->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, Top));
+		const FVector World = Board->GetComponentTransform().TransformPosition(bTiller ? Helm->TillerGrip : FVector(0.f, 0.f, Top));
 		Handle = Leader->GetComponentTransform().InverseTransformPosition(World);
+
+		bHoldsSheet = false;
+		if (const UStaticMeshComponent* Sail = Helm->Sail.Get())
+		{
+			const FVector Clew = Leader->GetComponentTransform().InverseTransformPosition(Sail->GetComponentTransform().TransformPosition(Helm->SailClew));
+			// The arm follows the rope, but not across the body nor far behind the shoulder.
+			const float Side = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Clew.X, FMath::Max(Clew.Y, 1.f))), -30.f, 45.f);
+			const FVector Wanted(FMath::Sin(FMath::DegreesToRadians(Side)), FMath::Cos(FMath::DegreesToRadians(Side)), 0.f);
+			ToSail = FMath::Lerp(ToSail, Wanted, FMath::Min(1.f, DeltaSeconds * 5.f)).GetSafeNormal();
+			bHoldsSheet = true;
+		}
 
 		// The visible body is another skeleton: measure where its curled fingers really are.
 		TInlineComponentArray<USkeletalMeshComponent*> Meshes(Leader->GetOwner());
@@ -129,14 +154,27 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 		{
 			if (Body->GetFName() == TEXT("StylizedMesh") && Body->DoesSocketExist(TEXT("middle_02_r")))
 			{
-				const FVector Fist = (Body->GetSocketLocation(TEXT("middle_01_r")) + Body->GetSocketLocation(TEXT("middle_02_r"))
-					+ Body->GetSocketLocation(TEXT("middle_03_r"))) / 3.f;
+				const FVector Fist = UIoAHelmAnimInstance::FistLocation(Body, TEXT("r"));
 				const FVector Measured = Leader->GetSocketTransform(TEXT("hand_r")).InverseTransformPositionNoScale(Fist);
 				if (Measured.Size() < 25.f)
 				{
 					Grip = Measured;
 					const FVector Miss = Handle - Leader->GetComponentTransform().InverseTransformPosition(Fist);
 					Correction = (Correction + Miss * FMath::Min(1.f, DeltaSeconds * 8.f)).GetClampedToMaxSize(20.f);
+				}
+				if (bHoldsSheet)
+				{
+					const FVector Left = UIoAHelmAnimInstance::FistLocation(Body, TEXT("l"));
+					const FVector InHand = Leader->GetSocketTransform(TEXT("hand_l")).InverseTransformPositionNoScale(Left);
+					if (InHand.Size() < 25.f)
+					{
+						SheetGrip = InHand;
+						if (bSheetMeasured)
+						{
+							const FVector Miss = SheetAim - Leader->GetComponentTransform().InverseTransformPosition(Left);
+							SheetCorrection = (SheetCorrection + Miss * FMath::Min(1.f, DeltaSeconds * 6.f)).GetClampedToMaxSize(15.f);
+						}
+					}
 				}
 				if (SeatHeight > 0.f)
 				{
@@ -208,6 +246,12 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 				const FVector Wrist = Before.GetComponentSpaceTransform(HandR).GetLocation();
 				const float Arm = FVector::Dist(Shoulder, Elbow) + FVector::Dist(Elbow, Wrist) + Grip.Size();
 				Drop += FMath::Clamp(FVector::Dist(Shoulder, Handle) - Arm, 0.f, 18.f);
+				if (bHoldsSheet)
+				{
+					Drop += SailCrouch - Crouch;
+					LeftFoot.Y += SailStride;
+					RightFoot.Y -= SailStride;
+				}
 			}
 		}
 
@@ -262,6 +306,19 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 					FQuat(FVector::UpVector, RestTurn).RotateVector(KneeL - Hip));
 			}
 		}
+		const FCompactPoseBoneIndex UpperL = Bone(Bones, TEXT("upperarm_l")), LowerL = Bone(Bones, TEXT("lowerarm_l"));
+		const FCompactPoseBoneIndex HandL = Bone(Bones, TEXT("hand_l"));
+		if (bHoldsSheet && !bSeated && UpperL != INDEX_NONE && LowerL != INDEX_NONE && HandL != INDEX_NONE)
+		{
+			SheetAim = Pose.GetComponentSpaceTransform(UpperL).GetLocation() + ToSail * SheetReach - FVector(0.f, 0.f, SheetDrop);
+			bSheetMeasured = true;
+			// Elbow out and down; twice, like the other hand.
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				const FVector Wrist = SheetAim + SheetCorrection - Pose.GetComponentSpaceTransform(HandL).GetRotation().RotateVector(SheetGrip);
+				Reach(Pose, UpperL, LowerL, HandL, Wrist, FVector(30.f, -10.f, -30.f), true);
+			}
+		}
 		if (bHasHandle)
 		{
 			// Elbow out to the right and back. Twice: the wrist turns with the forearm, moving the fist.
@@ -275,6 +332,16 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 		return true;
 	}
 };
+
+FVector UIoAHelmAnimInstance::FistLocation(const USkeletalMeshComponent* Body, const TCHAR* Side)
+{
+	FVector Sum = FVector::ZeroVector;
+	for (int32 Joint = 1; Joint <= 3; ++Joint)
+	{
+		Sum += Body->GetSocketLocation(*FString::Printf(TEXT("middle_%02d_%s"), Joint, Side));
+	}
+	return Sum / 3.f;
+}
 
 UIoAHelmAnimInstance::UIoAHelmAnimInstance()
 {

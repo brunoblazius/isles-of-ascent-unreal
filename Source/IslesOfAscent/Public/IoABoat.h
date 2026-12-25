@@ -5,6 +5,7 @@
 #include "IoABoat.generated.h"
 
 class ACharacter;
+class USplineMeshComponent;
 class UStaticMeshComponent;
 class UIoABoatData;
 class UIoARecipeData;
@@ -146,6 +147,33 @@ public:
 	/** Top speed with the wind right now (MaxSpeed and the sail's push or drag). */
 	float GetWindSpeed() const;
 
+	/** How well a triangular sail pulls (0-1) with the wind Angle degrees from right behind: best from the side. */
+	static float SailPull(float Angle);
+
+	/** True for a sailing boat (triangular sail), which the wind really drives. */
+	bool IsSailboat() const { return HeadwindSpeed > 0.f; }
+
+	/** Its name takes "o" instead of "a" in Portuguese. */
+	bool HasMasculineName() const;
+
+	/** Wind angle from the bow (0 = right behind) and strength 0-1, both 0 without weather. */
+	void WindOnBoat(float& OutAngle, float& OutStrength) const;
+
+	/** The rope from the sail's corner to the pilot's hand, and on to their waist. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<USplineMeshComponent> Sheet;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<USplineMeshComponent> SheetTail;
+
+	/** Cloth strip on the masthead, streaming with the wind. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMeshComponent> Pennant;
+
+	/** Small sail before the mast (only some boats). */
+	UPROPERTY(VisibleAnywhere, Category = "Boat")
+	TObjectPtr<UStaticMeshComponent> Jib;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -211,8 +239,15 @@ private:
 	/** Turns the sail to the wind, and makes it flutter when the wind comes from ahead. */
 	void UpdateSail(float DeltaSeconds);
 
-	/** Wind angle from the bow (0 = right behind) and strength 0-1, both 0 without weather. */
-	void WindOnBoat(float& OutAngle, float& OutStrength) const;
+	/** The same for a triangular sail: its boom swings to leeward round the leaning mast. */
+	void UpdateBoom(float DeltaSeconds, float Angle, float Strength);
+
+	/** Lays the rope between the sail's corner, the pilot's left hand and their waist. */
+	void UpdateSheet();
+
+	float HeadwindSpeed = 0.f;
+	/** Which way the sail bellies, -1 to 1 (0 while it changes sides). */
+	float SailSide = 1.f;
 
 	float SailYaw = 0.f;
 	float SailSwing = 50.f;
