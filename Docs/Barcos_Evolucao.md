@@ -17,6 +17,9 @@ Modelagem: no Blender (`blender/Itens/`), com a geração por IA integrada; expo
 | 8 | Hidrofólio | 6 Futurista | 40 | 1800 | 100 | cabine + carga fechada | A fazer |
 | 9 | Submarino | 6 Futurista | 100 | 900 | mergulha | interior completo | A fazer |
 
+**Era na árvore de evolução (decisão de 25/12/2026):** o veleiro pequeno fica na era II, junto da canoa. Os barcos maiores
+(do veleiro grande em diante) ficam na era III. A coluna "Era do plano" acima é a da Bíblia do Jogo, não a aba da árvore.
+
 ## Traineira (decisões)
 - O jogador entra na cabine e no porão: o modelo é oco, com aberturas na escala do personagem e colisão por partes (casco, convés, cabine, porão).
 - Casinha de comando com timão (posição de piloto), guindaste, escotilha do porão, barris e caixotes (armazenamento), motor com hélice na popa.
@@ -42,7 +45,7 @@ O primeiro modelo (`Veleiro_Pequeno.blend`) saiu do jogo; os scripts `veleiro_ve
 - **Pilotar:** em pé na popa, mão direita no leme, esquerda na corda da retranca, que segue até o moitão da borda (`SheetBlock`).
 - **Vento:** a vela se ajusta sozinha. De lado ou a favor, 700 a 780 cm/s conforme a força; contra o vento, `HeadwindSpeed` = 300. Nunca para.
 - **Na tela:** ao pilotar, uma seta mostra para onde o vento sopra. A bandeira do mastro aponta igual, e a vela da frente (`JibMesh`) muda de lado.
-- **Receita:** 30 Tábua, 12 Corda, 10 Tecido, 10 Madeira, no Estaleiro. Era III (abre com a Bancada de Ossos), depois da Canoa, 4 de conhecimento.
+- **Receita:** 30 Tábua, 12 Corda, 10 Tecido, 10 Madeira, no Estaleiro. Era II, depois da Canoa, 4 de conhecimento.
 - **Borda:** a colisão é 20 cm mais alta que a borda visível, para não cair andando.
 - **Importar o casco de novo:** a colisão `UCX_` só entra com o pipeline do Interchange e `import_collision_according_to_mesh_name` ligado.
 
