@@ -16,7 +16,7 @@
 namespace
 {
 	constexpr float CastDelay = 0.45f;    // the rod swings before the float leaves (s)
-	constexpr float FlightSeconds = 0.8f;
+	constexpr float CastFlightSeconds = 0.8f;
 	constexpr float FlightHeight = 220.f; // top of the arc (cm)
 	constexpr float ReelSeconds = 0.55f;
 	constexpr float FloatScale = 2.2f;    // larger than life, to be seen from the rod
@@ -145,7 +145,7 @@ void AIoAFishingFloat::BeginPlay()
 	if (HasAuthority())
 	{
 		WaitForBite();
-		NextTime += CastDelay + FlightSeconds;
+		NextTime += CastDelay + CastFlightSeconds;
 	}
 }
 
@@ -157,7 +157,7 @@ void AIoAFishingFloat::WaitForBite()
 
 bool AIoAFishingFloat::IsFlying() const
 {
-	return State == EIoAFishing::Waiting && Age < CastDelay + FlightSeconds;
+	return State == EIoAFishing::Waiting && Age < CastDelay + CastFlightSeconds;
 }
 
 void AIoAFishingFloat::SetState(EIoAFishing NewState)
@@ -324,7 +324,7 @@ void AIoAFishingFloat::Tick(float DeltaSeconds)
 	}
 	else if (IsFlying())
 	{
-		const float T = (Age - CastDelay) / FlightSeconds;
+		const float T = (Age - CastDelay) / CastFlightSeconds;
 		Where = FMath::Lerp(Tip, FVector(Spot), T) + FVector(0.f, 0.f, FlightHeight * 4.f * T * (1.f - T));
 	}
 	else
