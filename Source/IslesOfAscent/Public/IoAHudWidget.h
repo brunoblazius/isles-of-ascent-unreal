@@ -78,6 +78,9 @@ private:
 	TObjectPtr<class UProgressBar> BreathBar;
 
 	UPROPERTY(Transient)
+	TObjectPtr<class UProgressBar> StaminaBar;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UWidget> BreathRow;
 
 	UPROPERTY(Transient)

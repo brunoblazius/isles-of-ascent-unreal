@@ -12,6 +12,7 @@
 #include "IoADayCycle.h"
 #include "IoADeathWidget.h"
 #include "IoAInventoryComponent.h"
+#include "IoAStaminaComponent.h"
 #include "IoAWeather.h"
 #include "Net/UnrealNetwork.h"
 
@@ -322,6 +323,16 @@ void UIoAVitalsComponent::TakeBlow(float Amount, const AActor* Attacker)
 	{
 		return;
 	}
+	// Rolled out of the way, or caught on the guard.
+	bool bBlocked = false;
+	if (UIoAStaminaComponent* Stamina = GetOwner()->FindComponentByClass<UIoAStaminaComponent>())
+	{
+		Amount = Stamina->TakeOnGuard(Amount, Attacker, bBlocked);
+		if (Amount <= 0.f && !bBlocked)
+		{
+			return;
+		}
+	}
 	UIoAInventoryComponent* Inv = GetOwner()->FindComponentByClass<UIoAInventoryComponent>();
 	ApplyDamage(Amount * (1.f - (Inv ? Inv->GetBlowProtection() : 0.f)));
 	if (Inv)
@@ -330,6 +341,11 @@ void UIoAVitalsComponent::TakeBlow(float Amount, const AActor* Attacker)
 	}
 	if (bDead)
 	{
+		return;
+	}
+	if (bBlocked)
+	{
+		// The guard's own recoil plays instead of the flinch.
 		return;
 	}
 	if (Inv)

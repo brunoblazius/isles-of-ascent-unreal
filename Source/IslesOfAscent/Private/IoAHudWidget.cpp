@@ -24,6 +24,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "IoAInventoryComponent.h"
+#include "IoAStaminaComponent.h"
 #include "IoARecipeData.h"
 #include "IoAResourceNode.h"
 #include "IoASaveFiles.h"
@@ -122,14 +123,14 @@ void UIoAHudWidget::BuildTree()
 	{
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		USizeBox* LabelBox = WidgetTree->ConstructWidget<USizeBox>();
-		LabelBox->SetWidthOverride(64.f);
+		LabelBox->SetWidthOverride(74.f);
 		LabelBox->AddChild(IoAUI::MakeText(WidgetTree, FText::FromString(Label), 14, true));
 		Row->AddChildToHorizontalBox(LabelBox)->SetVerticalAlignment(VAlign_Center);
 		Out = WidgetTree->ConstructWidget<UProgressBar>();
 		Out->SetFillColorAndOpacity(Color);
 		Out->SetPercent(1.f);
 		USizeBox* BarBox = WidgetTree->ConstructWidget<USizeBox>();
-		BarBox->SetWidthOverride(220.f);
+		BarBox->SetWidthOverride(210.f);
 		BarBox->SetHeightOverride(14.f);
 		BarBox->AddChild(Out);
 		Row->AddChildToHorizontalBox(BarBox)->SetVerticalAlignment(VAlign_Center);
@@ -147,6 +148,9 @@ void UIoAHudWidget::BuildTree()
 	UProgressBar* HealthOut = nullptr;
 	UProgressBar* BreathOut = nullptr;
 	Bar(TEXT("Vida"), FLinearColor(0.75f, 0.12f, 0.08f, 1.f), HealthOut);
+	UProgressBar* StaminaOut = nullptr;
+	Bar(TEXT("Fôlego"), FLinearColor(0.35f, 0.7f, 0.2f, 1.f), StaminaOut);
+	StaminaBar = StaminaOut;
 	UProgressBar* HungerOut = nullptr;
 	Bar(TEXT("Fome"), FLinearColor(0.85f, 0.45f, 0.1f, 1.f), HungerOut);
 	HungerBar = HungerOut;
@@ -156,7 +160,7 @@ void UIoAHudWidget::BuildTree()
 	UProgressBar* WarmthOut = nullptr;
 	Bar(TEXT("Calor"), FLinearColor(0.95f, 0.7f, 0.15f, 1.f), WarmthOut);
 	WarmthBar = WarmthOut;
-	BreathRow = Bar(TEXT("Fôlego"), FLinearColor(0.2f, 0.55f, 0.95f, 1.f), BreathOut);
+	BreathRow = Bar(TEXT("Ar"), FLinearColor(0.2f, 0.55f, 0.95f, 1.f), BreathOut);
 	HealthBar = HealthOut;
 	BreathBar = BreathOut;
 	BreathRow->SetVisibility(ESlateVisibility::Collapsed);
@@ -275,6 +279,12 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		HealthBar->SetPercent(Vitals->GetHealth() / Vitals->MaxHealth);
 		BreathBar->SetPercent(Vitals->GetBreath() / Vitals->MaxBreath);
+		if (const UIoAStaminaComponent* Stamina = Inv->GetOwner()->FindComponentByClass<UIoAStaminaComponent>())
+		{
+			StaminaBar->SetPercent(Stamina->GetStamina() / Stamina->MaxStamina);
+			// Out of breath: dim until sprint and guard are back.
+			StaminaBar->SetRenderOpacity(Stamina->IsExhausted() ? 0.45f : 1.f);
+		}
 		ThirstBar->SetPercent(Vitals->GetThirst() / Vitals->MaxThirst);
 		HungerBar->SetPercent(Vitals->GetHunger() / Vitals->MaxHunger);
 		const float Warm = Vitals->GetWarmth() / Vitals->MaxWarmth;

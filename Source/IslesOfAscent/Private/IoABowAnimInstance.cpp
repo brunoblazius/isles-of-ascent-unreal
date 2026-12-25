@@ -1,47 +1,11 @@
 #include "IoABowAnimInstance.h"
 
 #include "Animation/AnimInstanceProxy.h"
-#include "Animation/AnimationPoseData.h"
-#include "Animation/AnimSequence.h"
-#include "BonePose.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "IoAInventoryComponent.h"
+#include "IoAPoseTools.h"
 #include "UObject/ConstructorHelpers.h"
-
-namespace
-{
-	FCompactPoseBoneIndex FindBone(const FBoneContainer& Bones, const TCHAR* Name)
-	{
-		const int32 Index = Bones.GetPoseBoneIndexForBoneName(Name);
-		return Index == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
-	}
-
-	float Approach(float Current, float Target, float Step)
-	{
-		return Current < Target ? FMath::Min(Current + Step, Target) : FMath::Max(Current - Step, Target);
-	}
-
-	/** A's bones move toward B's by Weight (parent-relative), only where Use says so. */
-	template <typename FilterType>
-	void BlendInto(FCompactPose& A, const FCompactPose& B, float Weight, FilterType Use)
-	{
-		if (Weight <= KINDA_SMALL_NUMBER)
-		{
-			return;
-		}
-		for (FCompactPoseBoneIndex Index : A.ForEachBoneIndex())
-		{
-			if (Use(Index))
-			{
-				FTransform& T = A[Index];
-				const FTransform& To = B[Index];
-				T.SetRotation(FQuat::Slerp(T.GetRotation(), To.GetRotation(), Weight).GetNormalized());
-				T.SetTranslation(FMath::Lerp(T.GetTranslation(), To.GetTranslation(), Weight));
-			}
-		}
-	}
-}
 
 struct FIoABowAnimProxy : public FAnimInstanceProxy
 {
@@ -83,8 +47,8 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 		// Harvesting, eating, the shot's recoil...: their montage wins over the carry.
 		const bool bOtherMontage = !bDrawing && Instance->IsAnyMontagePlaying();
 		const float Step = DeltaSeconds * Settings->BlendSpeed;
-		AimWeight = Approach(AimWeight, bDrawing ? 1.f : 0.f, Step);
-		CarryWeight = Approach(CarryWeight, bOnGround && !bDrawing && !bOtherMontage ? 1.f : 0.f, Step);
+		AimWeight = IoAPose::Approach(AimWeight, bDrawing ? 1.f : 0.f, Step);
+		CarryWeight = IoAPose::Approach(CarryWeight, bOnGround && !bDrawing && !bOtherMontage ? 1.f : 0.f, Step);
 
 		// One cycle covers a stride.
 		const float Stride = Settings->WalkStride;
@@ -92,24 +56,6 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 	}
 
 	float MoveWeight() const { return FMath::Clamp(Speed / FMath::Max(Settings->WalkSpeed * 0.5f, 1.f), 0.f, 1.f); }
-	void Sample(const FPoseContext& Like, const UAnimSequence* Anim, float Time, FCompactPose& Out) const
-	{
-		FPoseContext Context(Like);
-		FAnimationPoseData Data(Context);
-		Anim->GetAnimationPose(Data, FAnimExtractContext(static_cast<double>(Time), false));
-		// The retargeted Mixamo clips keep the hips' height on the root (locked at the first frame): fold it into the
-		// pelvis, since the root itself is left to the capsule.
-		const FBoneContainer& Bones = Context.Pose.GetBoneContainer();
-		const FCompactPoseBoneIndex Root = FindBone(Bones, TEXT("root"));
-		const FCompactPoseBoneIndex Pelvis = FindBone(Bones, TEXT("pelvis"));
-		if (Root != INDEX_NONE && Pelvis != INDEX_NONE && Bones.GetParentBoneIndex(Pelvis) == Root)
-		{
-			Context.Pose[Pelvis] = Context.Pose[Pelvis] * Context.Pose[Root];
-			Context.Pose[Root] = Like.Pose[Root];
-			Context.Pose[Pelvis] = Context.Pose[Pelvis].GetRelativeTransform(Like.Pose[Root]);
-		}
-		Out = MoveTemp(Context.Pose);
-	}
 
 	float Cycle(const UAnimSequence* Anim) const { return Phase * Anim->GetPlayLength(); }
 
@@ -122,8 +68,8 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 		}
 		EvaluateAnimationNode_WithRoot(Output, InRootNode);
 		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
-		const FCompactPoseBoneIndex Root = FindBone(Bones, TEXT("root"));
-		const FCompactPoseBoneIndex Spine = FindBone(Bones, TEXT("spine_01"));
+		const FCompactPoseBoneIndex Root = IoAPose::FindBone(Bones, TEXT("root"));
+		const FCompactPoseBoneIndex Spine = IoAPose::FindBone(Bones, TEXT("spine_01"));
 		auto UnderSpine = [&Bones, Spine](FCompactPoseBoneIndex Index)
 		{
 			for (FCompactPoseBoneIndex Walk = Index; Walk != INDEX_NONE; Walk = Bones.GetParentBoneIndex(Walk))
@@ -139,8 +85,8 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 		// Carrying: the game's own idle, walk and run, with the bow arm calmer: it leans toward the relaxed idle arm, so
 		// the long bow does not swing about. The hand and fingers keep the grip.
 		const UIoABowAnimInstance* S = Settings;
-		const FCompactPoseBoneIndex Clavicle = FindBone(Bones, TEXT("clavicle_l"));
-		const FCompactPoseBoneIndex Hand = FindBone(Bones, TEXT("hand_l"));
+		const FCompactPoseBoneIndex Clavicle = IoAPose::FindBone(Bones, TEXT("clavicle_l"));
+		const FCompactPoseBoneIndex Hand = IoAPose::FindBone(Bones, TEXT("hand_l"));
 		auto Under = [&Bones](FCompactPoseBoneIndex Index, FCompactPoseBoneIndex Parent)
 		{
 			for (FCompactPoseBoneIndex Walk = Index; Walk != INDEX_NONE; Walk = Bones.GetParentBoneIndex(Walk))
@@ -156,14 +102,14 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 		if (Calm > KINDA_SMALL_NUMBER && S->CarryArmPose && Clavicle != INDEX_NONE && Hand != INDEX_NONE)
 		{
 			FCompactPose Arm;
-			Sample(Output, S->CarryArmPose, 0.f, Arm);
-			BlendInto(Output.Pose, Arm, Calm, [&Under, Clavicle, Hand](FCompactPoseBoneIndex Index)
+			IoAPose::Sample(Output, S->CarryArmPose, 0.f, Arm);
+			IoAPose::BlendInto(Output.Pose, Arm, Calm, [&Under, Clavicle, Hand](FCompactPoseBoneIndex Index)
 			{
 				return Under(Index, Clavicle) && (Index == Hand || !Under(Index, Hand));
 			});
 		}
 		// The bow lies front to back through the fist, at the hip: the arm opens a little so it clears the thigh.
-		const FCompactPoseBoneIndex UpperArm = FindBone(Bones, TEXT("upperarm_l"));
+		const FCompactPoseBoneIndex UpperArm = IoAPose::FindBone(Bones, TEXT("upperarm_l"));
 		if (CarryWeight > KINDA_SMALL_NUMBER && UpperArm != INDEX_NONE && S->CarryArmOut != 0.f)
 		{
 			FCSPose<FCompactPose> Pose;
@@ -181,7 +127,7 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 			&& S->AimWalkLeft && S->AimWalkRight)
 		{
 			FCompactPose Legs;
-			Sample(Output, S->DrawStance, S->DrawStance->GetPlayLength(), Legs);
+			IoAPose::Sample(Output, S->DrawStance, S->DrawStance->GetPlayLength(), Legs);
 			if (MoveWeight() > KINDA_SMALL_NUMBER)
 			{
 				// Two directions at most: forward or back, and left or right, by how much of each.
@@ -189,16 +135,16 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 				const UAnimSequence* Straight = Direction.X >= 0.f ? S->AimWalkForward.Get() : S->AimWalkBackward.Get();
 				const UAnimSequence* Sideways = Direction.Y >= 0.f ? S->AimWalkRight.Get() : S->AimWalkLeft.Get();
 				FCompactPose Move;
-				Sample(Output, Straight, Cycle(Straight), Move);
+				IoAPose::Sample(Output, Straight, Cycle(Straight), Move);
 				if (Side > KINDA_SMALL_NUMBER)
 				{
 					FCompactPose Strafe;
-					Sample(Output, Sideways, Cycle(Sideways), Strafe);
-					BlendInto(Move, Strafe, Side / FMath::Max(Ahead + Side, KINDA_SMALL_NUMBER), [](FCompactPoseBoneIndex) { return true; });
+					IoAPose::Sample(Output, Sideways, Cycle(Sideways), Strafe);
+					IoAPose::BlendInto(Move, Strafe, Side / FMath::Max(Ahead + Side, KINDA_SMALL_NUMBER), [](FCompactPoseBoneIndex) { return true; });
 				}
-				BlendInto(Legs, Move, MoveWeight(), [](FCompactPoseBoneIndex) { return true; });
+				IoAPose::BlendInto(Legs, Move, MoveWeight(), [](FCompactPoseBoneIndex) { return true; });
 			}
-			BlendInto(Output.Pose, Legs, AimWeight, [Root, &UnderSpine](FCompactPoseBoneIndex Index)
+			IoAPose::BlendInto(Output.Pose, Legs, AimWeight, [Root, &UnderSpine](FCompactPoseBoneIndex Index)
 			{
 				return Index != Root && !UnderSpine(Index);
 			});
@@ -218,7 +164,7 @@ struct FIoABowAnimProxy : public FAnimInstanceProxy
 			Pose.InitPose(Output.Pose);
 			for (const TCHAR* Name : Chest)
 			{
-				const FCompactPoseBoneIndex Index = FindBone(Bones, Name);
+				const FCompactPoseBoneIndex Index = IoAPose::FindBone(Bones, Name);
 				if (Index != INDEX_NONE)
 				{
 					FTransform T = Pose.GetComponentSpaceTransform(Index);

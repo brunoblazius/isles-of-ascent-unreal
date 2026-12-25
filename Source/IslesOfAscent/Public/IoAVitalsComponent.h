@@ -34,6 +34,7 @@ class ISLESOFASCENT_API UIoAVitalsComponent : public UActorComponent
 public:
 	UIoAVitalsComponent();
 
+	UFUNCTION(BlueprintPure, Category = "Vitals")
 	float GetHealth() const { return Health; }
 	float GetBreath() const { return Breath; }
 	UFUNCTION(BlueprintPure, Category = "Vitals")
@@ -164,7 +165,7 @@ public:
 	/** Server only. */
 	void ApplyDamage(float Amount);
 
-	/** Server only: a blow from Attacker (an animal's charge): damage less what the armour worn stops, a flinch everyone sees, a shove away from it, and the player's swing in progress lost. */
+	/** Server only: a blow from Attacker (an animal's charge): nothing if dodged, little if blocked; else damage less what the armour worn stops, a flinch everyone sees, a shove away from it, and the player's swing in progress lost. */
 	void TakeBlow(float Amount, const AActor* Attacker);
 
 	/** Flinch played on the body when a blow lands (the held tool's HitReactMontage wins). */

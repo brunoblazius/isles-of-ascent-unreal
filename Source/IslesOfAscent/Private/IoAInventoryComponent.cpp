@@ -41,6 +41,7 @@
 #include "Net/UnrealNetwork.h"
 #include "IoARainCollector.h"
 #include "IoATannery.h"
+#include "IoAStaminaComponent.h"
 #include "IoAStorageComponent.h"
 #include "TimerManager.h"
 #include "IoAArrow.h"
@@ -518,6 +519,10 @@ void UIoAInventoryComponent::SetupLocalPlayer()
 	if (CraftingAction)
 	{
 		LocalInput->BindAction(CraftingAction, ETriggerEvent::Started, this, &UIoAInventoryComponent::ToggleCraftingScreen);
+	}
+	if (UIoAStaminaComponent* Stamina = GetOwner()->FindComponentByClass<UIoAStaminaComponent>())
+	{
+		Stamina->BindInput(LocalInput);
 	}
 	PC->PushInputComponent(LocalInput);
 	// ESC: closes the screen in front, or opens the pause menu (a plain key binding; Enhanced Input components refuse those).
@@ -1245,6 +1250,16 @@ void UIoAInventoryComponent::Server_UseTool_Implementation()
 			return;
 		}
 	}
+	// Fighting takes stamina; gathering does not.
+	if (Prey)
+	{
+		UIoAStaminaComponent* Stamina = GetOwner()->FindComponentByClass<UIoAStaminaComponent>();
+		if (Stamina && !Stamina->TrySpend(Stamina->AttackCost))
+		{
+			Client_Notice(FText::FromString(TEXT("Sem fôlego")));
+			return;
+		}
+	}
 	LastActionTime = Now;
 
 	// Which swing: the next of the combo while it is still going, otherwise its first one.
@@ -1381,6 +1396,23 @@ void UIoAInventoryComponent::RestoreCarryGrip()
 	}
 }
 
+void UIoAInventoryComponent::SetGuardGrip(bool bGuarding)
+{
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	// A swing out of the guard set its own grip and will put it back.
+	if (HeldComponent && Tool && Tool->CanGuard() && Tool->bUseHoldWhenUsing && !GetWorld()->GetTimerManager().IsTimerActive(GripTimer))
+	{
+		ApplyGrip(Tool, bGuarding);
+		// Behind the guard both hands hold the shaft, on every body.
+		bGuardGrip = bGuarding && Tool->bAnimatedHands;
+		if (bGuardGrip)
+		{
+			bFollowLeftHand = true;
+			SetComponentTickEnabled(true);
+		}
+	}
+}
+
 void UIoAInventoryComponent::ApplyGrip(const UIoAItemData* Tool, bool bUsing)
 {
 	if (!HeldComponent)
@@ -1431,6 +1463,7 @@ void UIoAInventoryComponent::ApplyGrip(const UIoAItemData* Tool, bool bUsing)
 	}
 	HeldComponent->SetRelativeTransform(Offset);
 	bFollowLeftHand = bFollow;
+	bGuardGrip = false;
 	FollowBase = Offset;
 	FollowWeight = 0.f;
 	if (bFollowLeftHand)
@@ -1467,7 +1500,7 @@ void UIoAInventoryComponent::FollowLeftHand(float DeltaTime)
 	Shaft *= FVector::DotProduct(Shaft, Reach) < 0.f ? -1.f : 1.f;
 	// Past this the left hand has let go of the shaft (a swing's follow-through): ease back to the plain grip.
 	constexpr float LetGoDegrees = 25.f;
-	const bool bHolds = FVector::DotProduct(Shaft, Reach) > FMath::Cos(FMath::DegreesToRadians(LetGoDegrees));
+	const bool bHolds = bGuardGrip || FVector::DotProduct(Shaft, Reach) > FMath::Cos(FMath::DegreesToRadians(LetGoDegrees));
 	// The weight eases, not the turn: while the hand holds, the shaft does not trail behind it.
 	FollowWeight = FMath::FInterpConstantTo(FollowWeight, bHolds ? 1.f : 0.f, DeltaTime, 8.f);
 	const FQuat FollowTurn = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Shaft, Reach), FollowWeight);
@@ -3081,8 +3114,10 @@ void UIoAInventoryComponent::ApplyDrawState()
 	if (!bCameraDefaultsKnown)
 	{
 		bCameraDefaultsKnown = true;
-		DefaultWalkSpeed = Movement->MaxWalkSpeed;
-		bDefaultOrientToMovement = Movement->bOrientRotationToMovement;
+		// From the class: right now the player may be sprinting or guarding.
+		const UCharacterMovementComponent* Defaults = Character->GetClass()->GetDefaultObject<ACharacter>()->GetCharacterMovement();
+		DefaultWalkSpeed = Defaults->MaxWalkSpeed;
+		bDefaultOrientToMovement = Defaults->bOrientRotationToMovement;
 		if (const USpringArmComponent* Arm = Character->FindComponentByClass<USpringArmComponent>())
 		{
 			DefaultArmLength = Arm->TargetArmLength;

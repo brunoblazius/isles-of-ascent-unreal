@@ -197,6 +197,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	TObjectPtr<UAnimMontage> HitReactMontage = nullptr;
 
+	/** A weapon or tool that can be raised to block blows (not a bow, a rod, food, or the hammer, whose button opens the build menu). */
+	bool CanGuard() const
+	{
+		return EquipSlot == EIoAEquipSlot::Hand && HeldMesh && !IsConsumable() && !IsRangedWeapon() && !bIsFishingRod && !bIsBuildTool;
+	}
+
 	/** UseMontage or one of the combo's swings. */
 	bool IsUseMontage(const UAnimMontage* Montage) const
 	{

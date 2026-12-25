@@ -352,6 +352,9 @@ public:
 	/** Every machine: a flinch cut the swing short, so the tool goes back to its carry grip now. */
 	void RestoreCarryGrip();
 
+	/** The guard went up or down: a weapon with its own fighting grip changes to it and back. */
+	void SetGuardGrip(bool bGuarding);
+
 	/** Server: copies this player's bag, clothes, hotbar and progress into a save record. */
 	void WriteSave(FIoAPlayerSave& Out) const;
 
@@ -827,6 +830,8 @@ private:
 
 	/** HeldComponent follows both hands; its offset before the correction, and the correction (hand bone space). */
 	bool bFollowLeftHand = false;
+	/** The shaft goes through both fists whatever its angle (guard up). */
+	bool bGuardGrip = false;
 	FTransform FollowBase;
 	float FollowWeight = 0.f;
 
