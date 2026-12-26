@@ -633,12 +633,6 @@ void UIoAInventoryComponent::OnInteractPressed()
 		}
 		if (AIoACraftingStation* Station = StationInReach())
 		{
-			// With raw hides in the bag, E at the tannery puts them in to cure; otherwise E opens it like any station.
-			if (AIoATannery* Tannery = Cast<AIoATannery>(Station); Tannery && CanUseTannery(Tannery))
-			{
-				Server_UseTannery(Tannery);
-				return;
-			}
 			OpenStation(Station);
 			return;
 		}
@@ -2636,18 +2630,18 @@ bool UIoAInventoryComponent::CanUseTannery(const AIoATannery* Tannery) const
 	return Tannery && Tannery->GetFree() > 0 && Tannery->BatchesFrom(CountItem(Tannery->RawHide), Tannery->Fuel ? CountItem(Tannery->Fuel) : 0) > 0;
 }
 
-void UIoAInventoryComponent::RequestTannerHides(AIoATannery* Tannery)
+void UIoAInventoryComponent::RequestTannerHides(AIoATannery* Tannery, int32 Count)
 {
-	Server_UseTannery(Tannery);
+	Server_UseTannery(Tannery, Count);
 }
 
-void UIoAInventoryComponent::Server_UseTannery_Implementation(AIoATannery* Tannery)
+void UIoAInventoryComponent::Server_UseTannery_Implementation(AIoATannery* Tannery, int32 Count)
 {
-	if (!Tannery || !Tannery->RawHide || !IsStationInReach(Tannery))
+	if (!Tannery || !Tannery->RawHide || Count <= 0 || !IsStationInReach(Tannery))
 	{
 		return;
 	}
-	const int32 Put = Tannery->AddHides(Tannery->BatchesFrom(CountItem(Tannery->RawHide), Tannery->Fuel ? CountItem(Tannery->Fuel) : 0));
+	const int32 Put = Tannery->AddHides(FMath::Min(Count, Tannery->BatchesFrom(CountItem(Tannery->RawHide), Tannery->Fuel ? CountItem(Tannery->Fuel) : 0)));
 	if (Put > 0)
 	{
 		RemoveItem(Tannery->RawHide, Put * Tannery->RawPerBatch);

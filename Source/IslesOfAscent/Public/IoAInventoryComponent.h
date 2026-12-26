@@ -213,7 +213,7 @@ public:
 
 	/** Puts the bag's raw hides in a tannery to cure (as many as it has room for). */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void RequestTannerHides(class AIoATannery* Tannery);
+	void RequestTannerHides(class AIoATannery* Tannery, int32 Count);
 
 	/** Free bag slots. */
 	int32 FreeSlots() const { return FMath::Max(0, MaxSlots - Items.Num()); }
@@ -727,7 +727,7 @@ private:
 
 	/** Puts the bag's raw hides in the tannery to cure. */
 	UFUNCTION(Server, Reliable)
-	void Server_UseTannery(class AIoATannery* Tannery);
+	void Server_UseTannery(class AIoATannery* Tannery, int32 Count);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Drink(UIoAItemData* Item);

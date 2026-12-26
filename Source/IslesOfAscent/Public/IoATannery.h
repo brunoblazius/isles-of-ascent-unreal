@@ -8,7 +8,7 @@ class UIoAItemData;
 
 /**
  * The tannery: a crafting station (leather clothes) that also cures raw hides into leather over time.
- * Hides go in from the player's bag (E, or the button on its screen); each one cures on its own clock, also while
+ * Hides go in from the player's bag (first entry of its screen); each one cures on its own clock, also while
  * nobody is near, and its leather lands in the station's output store, next to the clothes crafted here.
  * A hide whose leather does not fit waits, cured, until there is room. Clocks are server only and saved.
  * With other items and words it is any station that turns things into others over time (see AIoAForge).

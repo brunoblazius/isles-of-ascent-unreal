@@ -41,6 +41,22 @@ private:
 	TArray<UIoARecipeData*> VisibleRecipes() const;
 	void BuildTabs();
 	void BuildDetail(UIoARecipeData* Recipe);
+
+	/** The thing this station makes over time (bars at the forge, leather at the tannery), or null. Listed before its recipes. */
+	class AIoATannery* TimedWork() const;
+	void BuildTimedWork(class AIoATannery* Work);
+
+	/** One line of the middle column: icon, name and "have / need". */
+	void AddIngredient(UIoAItemData* Item, int32 Have, int32 Need);
+
+	/** "Quantidade  - N + Máx". */
+	void AddQuantity(int32 Most);
+
+	/** The timed work is the selected row (what a forge or tannery opens on). */
+	bool bTimedWork = true;
+
+	/** How many were being made when the screen was last built. */
+	int32 ShownCuring = 0;
 	void BuildOutput();
 
 	/** The "Consertar" tab: worn pieces of the bag and the body that are made here. */

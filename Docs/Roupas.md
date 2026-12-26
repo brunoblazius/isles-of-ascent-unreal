@@ -95,13 +95,12 @@ padrão do FBX a pele fica cinza quando um `Fit_*` está ligado.
 ## Curtume e couro
 
 - **Pele crua** (`DA_Item_Pele_Crua`): o javali solta 2 ao ser esfolado (antes soltava 1 Couro pronto).
-- **Curtir**: com peles na mochila, **E** no Curtume coloca todas para curtir (até 10 de uma vez). Cada pele vira 1
-  **Couro** depois de 4 min (`CureSeconds = 240`), mesmo com o jogador longe. Na tela do Curtume, o botão
-  "Curtir peles (N)" faz o mesmo.
+- **Curtir**: **E** abre o Curtume, e o **Couro** é o primeiro da lista: escolha a quantidade e clique em **Curtir** (até 10
+  de uma vez). Cada pele vira 1 **Couro** depois de 4 min (`CureSeconds = 240`), mesmo com o jogador longe.
 - **Recolher**: o couro pronto vai para a **saída do curtume** (a coluna da direita da tela), como as roupas
   costuradas nele, e é recolhido por lá ("Recolher tudo", clique no item ou arrastar para a mochila).
   Com a saída cheia, a pele espera curtida até haver espaço.
-- **Na tela**: o aviso do E mostra o que vai acontecer e o estado, ex.: "Curtir 3 peles no Curtume (curtindo 4, próxima em 3:56)".
+- **Na tela**: o aviso do E mostra o estado, ex.: "Usar Curtume (curtindo 4, próxima em 3:56)" ou "(dá para curtir 3 peles)".
 - **Rede e save**: o servidor conta o tempo de cada pele; os clientes recebem só as contagens. O save guarda a saída
   do curtume (`Items`) e o tempo restante de cada pele (`Timers`).
 - **Código**: `AIoATannery` (`IoATannery.h/.cpp`), pai do `BP_Station_Curtume`. Ajustes no Blueprint: `RawHide`,

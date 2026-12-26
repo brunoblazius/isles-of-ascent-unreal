@@ -298,9 +298,32 @@ void UIoACraftingWidget::Refresh()
 	{
 		BuildRepairs();
 	}
+	// A forge or a tannery opens on what it makes over time.
+	AIoATannery* Work = bRepairs ? nullptr : TimedWork();
+	const bool bTimedSelected = Work && (bTimedWork || Recipes.IsEmpty());
+	if (const AIoATannery* Timed = Cast<AIoATannery>(Station.Get()))
+	{
+		ShownCuring = Timed->GetCuring();
+	}
+	if (Work)
+	{
+		UButton* Button = MakeRecipeButton(WidgetTree, bTimedSelected);
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Cast<UButtonSlot>(Button->SetContent(Row))->SetHorizontalAlignment(HAlign_Fill);
+		Row->AddChildToHorizontalBox(IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Work->Leather), 64.f))->SetVerticalAlignment(VAlign_Center);
+		UTextBlock* Name = IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Work->Leather), 20, true, bTimedSelected || Inv->CanUseTannery(Work) ? IoAUI::Text : IoAUI::TextDim);
+		Name->SetAutoWrapText(true);
+		UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(Name);
+		NameSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
+		NameSlot->SetVerticalAlignment(VAlign_Center);
+		NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Button->SetToolTip(IoAUI::MakeItemTooltip(WidgetTree, Work->Leather, 1));
+		OnClick(Button, [this] { if (!bTimedWork) { bTimedWork = true; Quantity = 1; } RequestRefresh(); });
+		Cast<UScrollBoxSlot>(RecipeList->AddChild(Button))->SetPadding(FMargin(0.f, 0.f, 8.f, 10.f));
+	}
 	for (UIoARecipeData* Recipe : bRepairs ? TArray<UIoARecipeData*>() : Recipes)
 	{
-		const bool bIsSelected = Recipe == Selected.Get();
+		const bool bIsSelected = !bTimedSelected && Recipe == Selected.Get();
 		UButton* Button = MakeRecipeButton(WidgetTree, bIsSelected);
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Cast<UButtonSlot>(Button->SetContent(Row))->SetHorizontalAlignment(HAlign_Fill);
@@ -315,18 +338,22 @@ void UIoACraftingWidget::Refresh()
 		Button->SetToolTip(IoAUI::MakeItemTooltip(WidgetTree, Recipe->Result, Recipe->ResultCount));
 
 		TWeakObjectPtr<UIoARecipeData> WeakRecipe = Recipe;
-		OnClick(Button, [this, WeakRecipe] { if (Selected != WeakRecipe) { Selected = WeakRecipe; Quantity = 1; } RequestRefresh(); });
+		OnClick(Button, [this, WeakRecipe] { if (bTimedWork || Selected != WeakRecipe) { Selected = WeakRecipe; Quantity = 1; } bTimedWork = false; RequestRefresh(); });
 		UScrollBoxSlot* RowSlot = Cast<UScrollBoxSlot>(RecipeList->AddChild(Button));
 		RowSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 10.f));
 	}
-	if (Recipes.IsEmpty() && !bRepairs)
+	if (Recipes.IsEmpty() && !Work && !bRepairs)
 	{
 		UTextBlock* None = IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Nenhuma receita nesta categoria")), 17, false, IoAUI::TextDim);
 		None->SetAutoWrapText(true);
 		RecipeList->AddChild(None);
 	}
 
-	if (!bRepairs)
+	if (bTimedSelected)
+	{
+		BuildTimedWork(Work);
+	}
+	else if (!bRepairs)
 	{
 		BuildDetail(Selected.Get());
 	}
@@ -368,48 +395,14 @@ void UIoACraftingWidget::BuildDetail(UIoARecipeData* Recipe)
 
 	for (const FIoAItemStack& Ingredient : Recipe->Ingredients)
 	{
-		const int32 Have = Inv->CountItem(Ingredient.Item);
-		const int32 Need = Ingredient.Count * Quantity;
-		const bool bEnough = Have >= Need;
-		UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
-		UImage* IngredientIcon = IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Ingredient.Item), 42.f);
-		IngredientIcon->SetToolTip(IoAUI::MakeItemTooltip(WidgetTree, Ingredient.Item, 0));
-		Line->AddChildToHorizontalBox(IngredientIcon)->SetVerticalAlignment(VAlign_Center);
-		UHorizontalBoxSlot* NameSlot = Line->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Ingredient.Item), 19, false, bEnough ? IoAUI::Text : IoAUI::Warning));
-		NameSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
-		NameSlot->SetVerticalAlignment(VAlign_Center);
-		NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		UHorizontalBoxSlot* CountSlot = Line->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree,
-			FText::Format(FText::FromString(TEXT("{0} / {1}")), FText::AsNumber(Have), FText::AsNumber(Need)), 19, true, bEnough ? IoAUI::Text : IoAUI::Warning));
-		CountSlot->SetVerticalAlignment(VAlign_Center);
-		Detail->AddChildToVerticalBox(Line)->SetPadding(FMargin(0.f, 6.f));
-		Detail->AddChildToVerticalBox(IoAUI::MakeDivider(WidgetTree, false, 0.2f));
+		AddIngredient(Ingredient.Item, Inv->CountItem(Ingredient.Item), Ingredient.Count * Quantity);
 	}
 
 	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
 	TWeakObjectPtr<UIoARecipeData> WeakRecipe = Recipe;
 	if (!bPlace)
 	{
-		// How many to make: - N + Máx
-		UHorizontalBox* Amount = WidgetTree->ConstructWidget<UHorizontalBox>();
-		UHorizontalBoxSlot* AmountLabel = Amount->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Quantidade")), 19));
-		AmountLabel->SetVerticalAlignment(VAlign_Center);
-		AmountLabel->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		UButton* Less = MakeSmallButton(WidgetTree, TEXT("−"), Quantity > 1);
-		OnClick(Less, [this] { Quantity = FMath::Max(1, Quantity - 1); RequestRefresh(); });
-		Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, Less, 46.f, 42.f))->SetVerticalAlignment(VAlign_Center);
-		UHorizontalBoxSlot* NumberSlot = Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, IoAUI::MakeText(WidgetTree, FText::AsNumber(Quantity), 22, true), 52.f, 0.f));
-		NumberSlot->SetVerticalAlignment(VAlign_Center);
-		NumberSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
-		UButton* More = MakeSmallButton(WidgetTree, TEXT("+"), Quantity < Most);
-		OnClick(More, [this, Most] { Quantity = FMath::Min(Most, Quantity + 1); RequestRefresh(); });
-		Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, More, 46.f, 42.f))->SetVerticalAlignment(VAlign_Center);
-		UButton* Max = MakeSmallButton(WidgetTree, TEXT("Máx"), Quantity < Most);
-		OnClick(Max, [this, Most] { Quantity = Most; RequestRefresh(); });
-		UHorizontalBoxSlot* MaxSlot = Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, Max, 70.f, 42.f));
-		MaxSlot->SetVerticalAlignment(VAlign_Center);
-		MaxSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
-		Detail->AddChildToVerticalBox(Amount)->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
+		AddQuantity(Most);
 	}
 
 	FText WhyNot;
@@ -463,6 +456,107 @@ void UIoACraftingWidget::BuildDetail(UIoARecipeData* Recipe)
 	Detail->AddChildToVerticalBox(StatusText)->SetHorizontalAlignment(HAlign_Center);
 }
 
+void UIoACraftingWidget::AddIngredient(UIoAItemData* Item, int32 Have, int32 Need)
+{
+	const bool bEnough = Have >= Need;
+	UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UImage* IngredientIcon = IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Item), 42.f);
+	IngredientIcon->SetToolTip(IoAUI::MakeItemTooltip(WidgetTree, Item, 0));
+	Line->AddChildToHorizontalBox(IngredientIcon)->SetVerticalAlignment(VAlign_Center);
+	UHorizontalBoxSlot* NameSlot = Line->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Item), 19, false, bEnough ? IoAUI::Text : IoAUI::Warning));
+	NameSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
+	NameSlot->SetVerticalAlignment(VAlign_Center);
+	NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UHorizontalBoxSlot* CountSlot = Line->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree,
+		FText::Format(FText::FromString(TEXT("{0} / {1}")), FText::AsNumber(Have), FText::AsNumber(Need)), 19, true, bEnough ? IoAUI::Text : IoAUI::Warning));
+	CountSlot->SetVerticalAlignment(VAlign_Center);
+	Detail->AddChildToVerticalBox(Line)->SetPadding(FMargin(0.f, 6.f));
+	Detail->AddChildToVerticalBox(IoAUI::MakeDivider(WidgetTree, false, 0.2f));
+}
+
+void UIoACraftingWidget::AddQuantity(int32 Most)
+{
+	UHorizontalBox* Amount = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UHorizontalBoxSlot* AmountLabel = Amount->AddChildToHorizontalBox(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Quantidade")), 19));
+	AmountLabel->SetVerticalAlignment(VAlign_Center);
+	AmountLabel->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UButton* Less = MakeSmallButton(WidgetTree, TEXT("−"), Quantity > 1);
+	OnClick(Less, [this] { Quantity = FMath::Max(1, Quantity - 1); RequestRefresh(); });
+	Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, Less, 46.f, 42.f))->SetVerticalAlignment(VAlign_Center);
+	UHorizontalBoxSlot* NumberSlot = Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, IoAUI::MakeText(WidgetTree, FText::AsNumber(Quantity), 22, true), 52.f, 0.f));
+	NumberSlot->SetVerticalAlignment(VAlign_Center);
+	NumberSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
+	UButton* More = MakeSmallButton(WidgetTree, TEXT("+"), Quantity < Most);
+	OnClick(More, [this, Most] { Quantity = FMath::Min(Most, Quantity + 1); RequestRefresh(); });
+	Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, More, 46.f, 42.f))->SetVerticalAlignment(VAlign_Center);
+	UButton* Max = MakeSmallButton(WidgetTree, TEXT("Máx"), Quantity < Most);
+	OnClick(Max, [this, Most] { Quantity = Most; RequestRefresh(); });
+	UHorizontalBoxSlot* MaxSlot = Amount->AddChildToHorizontalBox(IoAUI::Sized(WidgetTree, Max, 70.f, 42.f));
+	MaxSlot->SetVerticalAlignment(VAlign_Center);
+	MaxSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+	Detail->AddChildToVerticalBox(Amount)->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
+}
+
+AIoATannery* UIoACraftingWidget::TimedWork() const
+{
+	AIoATannery* Work = Cast<AIoATannery>(Station.Get());
+	return Work && Work->RawHide && Work->Leather && (!Category.IsSet() || Work->Leather->ItemCategory == Category.GetValue()) ? Work : nullptr;
+}
+
+void UIoACraftingWidget::BuildTimedWork(AIoATannery* Work)
+{
+	Detail->ClearChildren();
+	UIoAInventoryComponent* Inv = Inventory.Get();
+	if (!Inv || !Work)
+	{
+		return;
+	}
+	const int32 Raw = Inv->CountItem(Work->RawHide);
+	const int32 FuelCount = Work->Fuel ? Inv->CountItem(Work->Fuel) : 0;
+	const int32 Batches = Work->BatchesFrom(Raw, FuelCount);
+	const int32 Most = FMath::Max(1, FMath::Min(Batches, Work->GetFree()));
+	Quantity = FMath::Clamp(Quantity, 1, Most);
+
+	Detail->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, IoAUI::ItemName(Work->Leather), 32, true))->SetHorizontalAlignment(HAlign_Center);
+	UImage* Big = IoAUI::MakeImage(WidgetTree, IoAUI::ItemIcon(Work->Leather), 176.f);
+	Big->SetToolTip(IoAUI::MakeItemTooltip(WidgetTree, Work->Leather, 1));
+	UVerticalBoxSlot* IconSlot = Detail->AddChildToVerticalBox(Big);
+	IconSlot->SetHorizontalAlignment(HAlign_Center);
+	IconSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 8.f));
+	Detail->AddChildToVerticalBox(IoAUI::MakeDivider(WidgetTree, false, 0.45f))->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+	Detail->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Ingredientes")), 22, true))->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+	AddIngredient(Work->RawHide, Raw, Work->RawPerBatch * Quantity);
+	if (Work->Fuel && Work->FuelPerBatch > 0)
+	{
+		AddIngredient(Work->Fuel, FuelCount, Work->FuelPerBatch * Quantity);
+	}
+	AddQuantity(Most);
+
+	const bool bCan = Batches > 0 && Work->GetFree() > 0;
+	UButton* Start = IoAUI::MakeGoldButton(WidgetTree);
+	Start->SetIsEnabled(bCan);
+	Start->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(Work->Verb), 26, true, bCan ? IoAUI::TextOnGold : IoAUI::TextDim));
+	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
+	TWeakObjectPtr<AIoATannery> WeakWork = Work;
+	OnClick(Start, [this, WeakInv, WeakWork]
+	{
+		if (WeakInv.IsValid() && WeakWork.IsValid())
+		{
+			WeakInv->RequestTannerHides(WeakWork.Get(), Quantity);
+			Quantity = 1;
+		}
+	});
+	Detail->AddChildToVerticalBox(Start)->SetPadding(FMargin(0.f, 18.f, 0.f, 8.f));
+
+	const FString Status = bCan ? FString::Printf(TEXT("Leva %d min, mesmo com você longe"), FMath::CeilToInt(Work->CureSeconds / 60.f))
+		: Work->GetFree() > 0 ? FString(TEXT("Faltam materiais")) : FString::Printf(TEXT("Não cabem mais %s %s"), *Work->Many, *Work->Where);
+	UTextBlock* StatusText = IoAUI::MakeText(WidgetTree, FText::FromString(Status), 17, false, bCan ? IoAUI::Gold : IoAUI::Warning);
+	StatusText->SetFont(FCoreStyle::GetDefaultFontStyle("Italic", 17));
+	StatusText->SetAutoWrapText(true);
+	StatusText->SetJustification(ETextJustify::Center);
+	Detail->AddChildToVerticalBox(StatusText)->SetHorizontalAlignment(HAlign_Center);
+}
+
 void UIoACraftingWidget::BuildOutput()
 {
 	Output->ClearChildren();
@@ -486,26 +580,13 @@ void UIoACraftingWidget::BuildOutput()
 	Output->AddChildToVerticalBox(Heading)->SetHorizontalAlignment(HAlign_Center);
 	Output->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, FText::FromString(TEXT("Itens prontos")), 19, false, IoAUI::Gold))->SetHorizontalAlignment(HAlign_Center);
 
-	// Tannery: what is curing and a button to put the bag's hides in.
-	if (AIoATannery* Tannery = Cast<AIoATannery>(Here))
+	// Forge and tannery: what is being made and when the next one is ready.
+	if (Cast<AIoATannery>(Here))
 	{
-		UHorizontalBox* Curing = WidgetTree->ConstructWidget<UHorizontalBox>();
 		CuringText = IoAUI::MakeText(WidgetTree, FText::GetEmpty(), 16, false, IoAUI::TextDim);
 		CuringText->SetAutoWrapText(true);
-		UHorizontalBoxSlot* CuringSlot = Curing->AddChildToHorizontalBox(CuringText);
-		CuringSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		CuringSlot->SetVerticalAlignment(VAlign_Center);
-		const int32 Hides = Tannery->BatchesFrom(Inv->CountItem(Tannery->RawHide), Tannery->Fuel ? Inv->CountItem(Tannery->Fuel) : 0);
-		UButton* PutHides = IoAUI::MakeButton(WidgetTree);
-		PutHides->SetIsEnabled(Inv->CanUseTannery(Tannery));
-		PutHides->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(FString::Printf(TEXT("%s %s (%d)"), *Tannery->Verb, *Tannery->Many, Hides)), 16, true,
-			Inv->CanUseTannery(Tannery) ? IoAUI::Text : IoAUI::TextDim));
-		TWeakObjectPtr<AIoATannery> WeakTannery = Tannery;
-		OnClick(PutHides, [WeakInv, WeakTannery] { if (WeakInv.IsValid() && WeakTannery.IsValid()) WeakInv->RequestTannerHides(WeakTannery.Get()); });
-		UHorizontalBoxSlot* PutSlot = Curing->AddChildToHorizontalBox(PutHides);
-		PutSlot->SetVerticalAlignment(VAlign_Center);
-		PutSlot->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
-		Output->AddChildToVerticalBox(Curing)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+		CuringText->SetJustification(ETextJustify::Center);
+		Output->AddChildToVerticalBox(CuringText)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
 	}
 
 	UUniformGridPanel* Grid = WidgetTree->ConstructWidget<UUniformGridPanel>();
@@ -586,12 +667,14 @@ void UIoACraftingWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	const AIoATannery* Tannery = Cast<AIoATannery>(Station.Get());
 	if (bOpen && CuringText && Tannery)
 	{
+		if (Tannery->GetCuring() != ShownCuring)
+		{
+			ShownCuring = Tannery->GetCuring();
+			RequestRefresh();  // the room left changed
+		}
 		const int32 Left = Tannery->GetSecondsToNext();
 		CuringText->SetText(Tannery->GetCuring() > 0
 			? FText::FromString(FString::Printf(TEXT("%s %s · próxima em %d:%02d"), *Tannery->Doing, *Tannery->Counted(Tannery->GetCuring()), Left / 60, Left % 60))
-			: Tannery->Fuel && Tannery->RawHide
-			? FText::FromString(FString::Printf(TEXT("Cada %s usa %d %s e %d %s"), *Tannery->One, Tannery->RawPerBatch, *Tannery->RawHide->DisplayName.ToString(),
-				Tannery->FuelPerBatch, *Tannery->Fuel->DisplayName.ToString()))
 			: FText::FromString(FString::Printf(TEXT("Nenhuma %s %s"), *Tannery->One, *Tannery->Doing.ToLower())));
 	}
 }
@@ -618,6 +701,7 @@ void UIoACraftingWidget::SetStation(AIoACraftingStation* InStation)
 		Selected = nullptr;
 		Category.Reset();
 		bRepairs = false;
+		bTimedWork = true;
 		Quantity = 1;
 	}
 	UnbindStation();

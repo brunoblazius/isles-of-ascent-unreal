@@ -422,7 +422,7 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	if (const AIoACraftingStation* Station = Inv && !bPanelOpen ? Inv->StationInReach() : nullptr)
 	{
-		// What E does here and what waits in the station: "Usar Bancada (2 prontos)", "Curtir 3 peles no Curtume (curtindo 4, próxima em 3:56)".
+		// What E does here and what waits in the station: "Usar Bancada (2 prontos)", "Usar Forja de Pedra (fundindo 4, próxima em 0:56)".
 		FString State;
 		const AIoATannery* Tannery = Cast<AIoATannery>(Station);
 		if (Tannery && Tannery->GetCuring() > 0)
@@ -439,10 +439,12 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		{
 			State += FString::Printf(TEXT("%s%d %s"), State.IsEmpty() ? TEXT("") : TEXT(", "), Ready, Ready == 1 ? TEXT("pronto") : TEXT("prontos"));
 		}
-		const int32 Hides = Tannery ? Tannery->BatchesFrom(Inv->CountItem(Tannery->RawHide), Tannery->Fuel ? Inv->CountItem(Tannery->Fuel) : 0) : 0;
-		const FString Action = Tannery && Inv->CanUseTannery(Tannery)
-			? FString::Printf(TEXT("%s %s %s"), *Tannery->Verb, *Tannery->Counted(FMath::Min(Hides, Tannery->GetFree())), *Tannery->Where)
-			: FString::Printf(TEXT("Usar %s"), *Station->DisplayName.ToString());
+		if (Tannery && State.IsEmpty() && Inv->CanUseTannery(Tannery))
+		{
+			const int32 Batches = Tannery->BatchesFrom(Inv->CountItem(Tannery->RawHide), Tannery->Fuel ? Inv->CountItem(Tannery->Fuel) : 0);
+			State = FString::Printf(TEXT("dá para %s %s"), *Tannery->Verb.ToLower(), *Tannery->Counted(FMath::Min(Batches, Tannery->GetFree())));
+		}
+		const FString Action = FString::Printf(TEXT("Usar %s"), *Station->DisplayName.ToString());
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::FromString(State.IsEmpty() ? Action : FString::Printf(TEXT("%s  (%s)"), *Action, *State)));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));

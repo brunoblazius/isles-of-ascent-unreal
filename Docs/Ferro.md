@@ -17,6 +17,9 @@ existe, vale a de pedra (campo `required_tool` da regra em `DA_HarvestRules`).
 ## Como funciona
 - `AIoAForge` herda de `AIoATannery`: a mesma espera do curtume, com combustível (`Fuel`, `FuelPerBatch`), 2 minérios por
   barra (`RawPerBatch`) e as palavras da tela. O fogo e a luz só aparecem enquanto algo está fundindo.
+- **E** abre a tela da forja. A **Barra de Ferro** é a primeira da lista, com ingredientes, quantidade e o botão **Fundir**.
+  Ela não é uma receita (`DA_Recipe`): a tela a monta a partir de `RawHide`, `Fuel` e `Leather` da estação. O curtume faz o
+  mesmo com o Couro.
 - As barras prontas caem na saída da forja. O tempo é salvo com o mundo. Desmontar devolve minério e madeira.
 - Desmontar qualquer peça com a mochila cheia deixa no chão o que não couber (antes se perdia).
 
@@ -29,4 +32,6 @@ existe, vale a de pedra (campo `required_tool` da regra em `DA_HarvestRules`).
 - A `WaterZone` passou de 204.800 para 307.200 (textura de 2048 para 3072, mesma nitidez): a emenda entre o mar perto e o
   longe aparecia como uma linha escura junto da ilha.
 
-Modelos da forja, bigorna, rocha e ícones: `blender/scripts/ferro_modelos.py`.
+A forja é montada com as mesmas pedras da ilha (`SM_Stone_1` a `3`, material `MI_Stone_Set`):
+`blender/scripts/forja_pedras.py`, em `blender/Itens/Forja.blend`. Fole e brasas têm textura própria (`M_Station_Forja`).
+Modelos da bigorna, rocha e ícones: `blender/scripts/ferro_modelos.py`.
