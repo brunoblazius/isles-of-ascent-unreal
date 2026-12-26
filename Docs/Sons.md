@@ -13,7 +13,15 @@
 - Pedido usado: "One pickaxe strike on stone, bright metallic clink and sharp rock chip, pebbles scattering on the ground,
   mining foley, close-mic, dry".
 
-## Como funciona
+## Golpe em animais
+- Quatro versões, `S_Golpe_01..04` em `Content/IoA/Audio/Golpe`; originais em `SourceArt/Audio/Golpe`, corte no
+  `SourceArt/Audio/golpe_sons.py`. Vale a mesma nota de licença.
+- `HitSounds`, `HitSoundVolume` e `HitSoundPitch` no Blueprint de cada animal. Tocam em todo acerto (arma ou flecha), em
+  todas as máquinas, junto com o número do dano. O golpe forte do combo soa mais alto (`HeavyHitVolume`) e mais grave (`HeavyHitPitch`).
+- Pedido usado: "One heavy blunt weapon hit on a thick animal hide, deep meaty body thud, short, close-mic, dry, game combat
+  foley, no voice".
+
+## Como funciona (ferramentas)
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
   Outra ferramenta só precisa da lista preenchida no seu Data Asset.
 - O servidor toca no momento do impacto (`HarvestTarget` → `Multicast_HarvestSound`) e todos ouvem. Golpe no ar não tem som.

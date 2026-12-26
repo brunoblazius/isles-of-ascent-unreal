@@ -11,6 +11,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "IoAInventoryComponent.h"
 #include "IoAVitalsComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -321,6 +323,7 @@ void AIoAAnimal::Multicast_Hit_Implementation(float Damage, FVector_NetQuantize 
 	Popups.RemoveAll([Now](const FDamagePopup& Popup) { return Now - Popup.Born > 2.f; });
 	Popups.Add({ Where, Damage, bHeavy, Now });
 	ShowBarUntil = Now + BarShowTime;
+	PlayHitSound(Where, bHeavy);
 
 	if (HitFlashMaterial)
 	{
@@ -340,6 +343,26 @@ void AIoAAnimal::Multicast_Hit_Implementation(float Damage, FVector_NetQuantize 
 	if (APlayerController* PC = AttackerPawn ? Cast<APlayerController>(AttackerPawn->GetController()) : nullptr; PC && PC->IsLocalController() && PC->PlayerCameraManager)
 	{
 		PC->PlayerCameraManager->StartCameraShake(UIoAHitShake::StaticClass(), bHeavy ? 1.8f : 1.f);
+	}
+}
+
+void AIoAAnimal::PlayHitSound(const FVector& Where, bool bHeavy)
+{
+	const int32 Count = HitSounds.Num();
+	if (Count == 0 || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	int32 Pick = FMath::RandRange(0, Count - 1);
+	if (Pick == LastHitSound)
+	{
+		Pick = (Pick + 1) % Count;
+	}
+	LastHitSound = Pick;
+	if (USoundBase* Sound = HitSounds[Pick])
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, HitSoundVolume * (bHeavy ? HeavyHitVolume : 1.f) * FMath::FRandRange(0.9f, 1.f),
+			HitSoundPitch * (bHeavy ? HeavyHitPitch : 1.f) * FMath::FRandRange(0.95f, 1.05f));
 	}
 }
 

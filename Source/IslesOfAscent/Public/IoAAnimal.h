@@ -8,6 +8,7 @@
 class UAnimSequence;
 class UIoAInventoryComponent;
 class UMaterialInterface;
+class USoundBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FIoAAnimalDied, class AIoAAnimal*);
 
@@ -151,6 +152,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
 	float HitStop = 0.06f;
 
+	/** A weapon or arrow landing on it: one is picked each time, never the same twice in a row. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
+	TArray<TObjectPtr<USoundBase>> HitSounds;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback", meta = (ClampMin = 0))
+	float HitSoundVolume = 1.f;
+
+	/** Pitch of those sounds: a small animal sounds lighter (above 1). */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback", meta = (ClampMin = 0.1))
+	float HitSoundPitch = 1.f;
+
+	/** How much louder and deeper a heavy hit sounds. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback", meta = (ClampMin = 1))
+	float HeavyHitVolume = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback", meta = (ClampMin = 0.1, ClampMax = 1))
+	float HeavyHitPitch = 0.85f;
+
 	/** Seconds the health bar stays over it after the last hit. */
 	UPROPERTY(EditDefaultsOnly, Category = "Animal|Feedback")
 	float BarShowTime = 4.f;
@@ -228,6 +247,10 @@ private:
 	void Multicast_Hit(float Damage, FVector_NetQuantize Where, bool bHeavy, AActor* Attacker);
 
 	void FreezeAnimation(AActor* Who, float Seconds);
+	void PlayHitSound(const FVector& Where, bool bHeavy);
+
+	/** The last of HitSounds played on this machine. */
+	int32 LastHitSound = INDEX_NONE;
 
 	UFUNCTION()
 	void OnRep_Dead();
