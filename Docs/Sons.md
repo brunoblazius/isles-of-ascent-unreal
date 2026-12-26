@@ -1,0 +1,15 @@
+# Sons
+
+## Machado na árvore
+- Quatro versões, `S_Machado_01..04` em `Content/IoA/Audio/Machado`, geradas na ElevenLabs (`eleven_text_to_sound_v3`).
+  Originais em `SourceArt/Audio/Machado`; o corte e o nivelamento são do `SourceArt/Audio/machado_sons.py`.
+- **Licença:** geradas no plano gratuito, só para teste. Antes de vender o jogo, gerar de novo em um plano pago.
+- Pedido usado: "Single stone axe chop into a thick tree trunk, solid woody thunk with small bark splinters, close-mic,
+  dry outdoor recording, realistic foley".
+
+## Como funciona
+- `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
+  Para a picareta, basta preencher a lista no `DA_Item_Picareta_Pedra`.
+- O servidor toca no momento do impacto (`HarvestTarget` → `Multicast_HarvestSound`) e todos ouvem. Golpe no ar não tem som.
+- Cada máquina escolhe a versão, nunca a mesma duas vezes seguidas, com tom de 0,93 a 1,07 e volume de 0,88 a 1.
+- `ATT_Golpe`: volume cheio até 3,5 m, sumindo nos 40 m seguintes.

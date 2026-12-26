@@ -328,6 +328,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fishing", meta = (EditCondition = "bIsFishingRod"))
 	TObjectPtr<class USoundBase> ReelSound = nullptr;
 
+	/** This tool striking what it gathers (axe on a tree): one is picked each time, never the same twice in a row. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
+	TArray<TObjectPtr<class USoundBase>> HarvestSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand", ClampMin = 0))
+	float HarvestSoundVolume = 1.f;
+
 	/** In the hand, opens the build menu (right click) and places pieces (left click). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bIsBuildTool = false;

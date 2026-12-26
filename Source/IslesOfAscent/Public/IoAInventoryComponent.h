@@ -607,6 +607,13 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayHarvest(UAnimMontage* Montage);
 
+	/** Everyone hears the tool strike what it gathers. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_HarvestSound(const UIoAItemData* Tool, FVector_NetQuantize Where);
+
+	/** The last of the tool's HarvestSounds played on this machine. */
+	int32 LastHarvestSound = INDEX_NONE;
+
 	UFUNCTION(Client, Reliable)
 	void Client_Notice(const FText& Message);
 

@@ -52,6 +52,8 @@
 #include "Camera/CameraComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -809,6 +811,25 @@ void UIoAInventoryComponent::Multicast_PlayHarvest_Implementation(UAnimMontage* 
 	}
 }
 
+void UIoAInventoryComponent::Multicast_HarvestSound_Implementation(const UIoAItemData* Tool, FVector_NetQuantize Where)
+{
+	const int32 Count = Tool ? Tool->HarvestSounds.Num() : 0;
+	if (Count == 0 || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	int32 Pick = FMath::RandRange(0, Count - 1);
+	if (Pick == LastHarvestSound)
+	{
+		Pick = (Pick + 1) % Count;
+	}
+	LastHarvestSound = Pick;
+	if (USoundBase* Sound = Tool->HarvestSounds[Pick])
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, Tool->HarvestSoundVolume * FMath::FRandRange(0.88f, 1.f), FMath::FRandRange(0.93f, 1.07f));
+	}
+}
+
 void UIoAInventoryComponent::Client_Notice_Implementation(const FText& Message)
 {
 	OnNotice.Broadcast(Message);
@@ -1179,6 +1200,11 @@ bool UIoAInventoryComponent::HarvestTarget(const FIoAHarvestTarget& Target)
 {
 	bool bHarvested = false;
 	const UIoAItemData* Tool = Target.RequiredTool();
+	// The blow lands even when nothing comes of it (a full bag).
+	if (Tool && Tool == GetEquipped(EIoAEquipSlot::Hand) && !Tool->HarvestSounds.IsEmpty())
+	{
+		Multicast_HarvestSound(Tool, Target.Location);
+	}
 	if (AIoAResourceNode* Node = Target.Node.Get())
 	{
 		bHarvested = Node->Harvest(this);
