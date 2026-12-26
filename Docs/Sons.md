@@ -7,9 +7,15 @@
 - Pedido usado: "Single stone axe chop into a thick tree trunk, solid woody thunk with small bark splinters, close-mic,
   dry outdoor recording, realistic foley".
 
+## Picareta na pedra e no ferro
+- `S_Picareta_01` em `Content/IoA/Audio/Picareta`: a versão "B" (aguda), escolhida pelo usuário na segunda rodada.
+  Original em `SourceArt/Audio/Picareta/Picareta_B1.mp3`; corte no `SourceArt/Audio/picareta_sons.py`. Vale a mesma nota de licença.
+- Pedido usado: "One pickaxe strike on stone, bright metallic clink and sharp rock chip, pebbles scattering on the ground,
+  mining foley, close-mic, dry".
+
 ## Como funciona
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
-  Para a picareta, basta preencher a lista no `DA_Item_Picareta_Pedra`.
+  Outra ferramenta só precisa da lista preenchida no seu Data Asset.
 - O servidor toca no momento do impacto (`HarvestTarget` → `Multicast_HarvestSound`) e todos ouvem. Golpe no ar não tem som.
-- Cada máquina escolhe a versão, nunca a mesma duas vezes seguidas, com tom de 0,93 a 1,07 e volume de 0,88 a 1.
+- Cada máquina escolhe a versão, nunca a mesma duas vezes seguidas (se houver mais de uma), com tom de 0,93 a 1,07 e volume de 0,88 a 1.
 - `ATT_Golpe`: volume cheio até 3,5 m, sumindo nos 40 m seguintes.
