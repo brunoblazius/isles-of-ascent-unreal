@@ -476,7 +476,11 @@ void UIoACraftingWidget::BuildOutput()
 	TWeakObjectPtr<UIoAInventoryComponent> WeakInv = Inv;
 	TWeakObjectPtr<AIoACraftingStation> WeakStation = Here;
 
-	UTextBlock* Heading = IoAUI::MakeText(WidgetTree, FText::Format(FText::FromString(TEXT("Saída do {0}")), Here->DisplayName), 26, true);
+	// "da Forja de Pedra", "do Curtume": the station names follow their first word's ending.
+	FString FirstWord = Here->DisplayName.ToString(), Rest;
+	FirstWord.Split(TEXT(" "), &FirstWord, &Rest);
+	const bool bFeminine = FirstWord.EndsWith(TEXT("a"));
+	UTextBlock* Heading = IoAUI::MakeText(WidgetTree, FText::Format(FText::FromString(bFeminine ? TEXT("Saída da {0}") : TEXT("Saída do {0}")), Here->DisplayName), 26, true);
 	Heading->SetAutoWrapText(true);
 	Heading->SetJustification(ETextJustify::Center);
 	Output->AddChildToVerticalBox(Heading)->SetHorizontalAlignment(HAlign_Center);
@@ -491,10 +495,10 @@ void UIoACraftingWidget::BuildOutput()
 		UHorizontalBoxSlot* CuringSlot = Curing->AddChildToHorizontalBox(CuringText);
 		CuringSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		CuringSlot->SetVerticalAlignment(VAlign_Center);
-		const int32 Hides = Inv->CountItem(Tannery->RawHide);
+		const int32 Hides = Tannery->BatchesFrom(Inv->CountItem(Tannery->RawHide), Tannery->Fuel ? Inv->CountItem(Tannery->Fuel) : 0);
 		UButton* PutHides = IoAUI::MakeButton(WidgetTree);
 		PutHides->SetIsEnabled(Inv->CanUseTannery(Tannery));
-		PutHides->SetContent(IoAUI::MakeText(WidgetTree, FText::Format(FText::FromString(TEXT("Curtir peles ({0})")), FText::AsNumber(Hides)), 16, true,
+		PutHides->SetContent(IoAUI::MakeText(WidgetTree, FText::FromString(FString::Printf(TEXT("%s %s (%d)"), *Tannery->Verb, *Tannery->Many, Hides)), 16, true,
 			Inv->CanUseTannery(Tannery) ? IoAUI::Text : IoAUI::TextDim));
 		TWeakObjectPtr<AIoATannery> WeakTannery = Tannery;
 		OnClick(PutHides, [WeakInv, WeakTannery] { if (WeakInv.IsValid() && WeakTannery.IsValid()) WeakInv->RequestTannerHides(WeakTannery.Get()); });
@@ -584,8 +588,11 @@ void UIoACraftingWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	{
 		const int32 Left = Tannery->GetSecondsToNext();
 		CuringText->SetText(Tannery->GetCuring() > 0
-			? FText::FromString(FString::Printf(TEXT("Curtindo %d %s · próxima em %d:%02d"), Tannery->GetCuring(), Tannery->GetCuring() == 1 ? TEXT("pele") : TEXT("peles"), Left / 60, Left % 60))
-			: FText::FromString(TEXT("Nenhuma pele curtindo")));
+			? FText::FromString(FString::Printf(TEXT("%s %s · próxima em %d:%02d"), *Tannery->Doing, *Tannery->Counted(Tannery->GetCuring()), Left / 60, Left % 60))
+			: Tannery->Fuel && Tannery->RawHide
+			? FText::FromString(FString::Printf(TEXT("Cada %s usa %d %s e %d %s"), *Tannery->One, Tannery->RawPerBatch, *Tannery->RawHide->DisplayName.ToString(),
+				Tannery->FuelPerBatch, *Tannery->Fuel->DisplayName.ToString()))
+			: FText::FromString(FString::Printf(TEXT("Nenhuma %s %s"), *Tannery->One, *Tannery->Doing.ToLower())));
 	}
 }
 

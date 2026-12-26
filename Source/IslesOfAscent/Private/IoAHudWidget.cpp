@@ -428,7 +428,7 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (Tannery && Tannery->GetCuring() > 0)
 		{
 			const int32 Left = Tannery->GetSecondsToNext();
-			State = FString::Printf(TEXT("curtindo %d, próxima em %d:%02d"), Tannery->GetCuring(), Left / 60, Left % 60);
+			State = FString::Printf(TEXT("%s %d, próxima em %d:%02d"), *Tannery->Doing.ToLower(), Tannery->GetCuring(), Left / 60, Left % 60);
 		}
 		int32 Ready = 0;
 		for (const FIoAItemStack& Stack : Station->Storage ? Station->Storage->GetItems() : TArray<FIoAItemStack>())
@@ -439,9 +439,9 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		{
 			State += FString::Printf(TEXT("%s%d %s"), State.IsEmpty() ? TEXT("") : TEXT(", "), Ready, Ready == 1 ? TEXT("pronto") : TEXT("prontos"));
 		}
-		const int32 Hides = Tannery ? Inv->CountItem(Tannery->RawHide) : 0;
+		const int32 Hides = Tannery ? Tannery->BatchesFrom(Inv->CountItem(Tannery->RawHide), Tannery->Fuel ? Inv->CountItem(Tannery->Fuel) : 0) : 0;
 		const FString Action = Tannery && Inv->CanUseTannery(Tannery)
-			? FString::Printf(TEXT("Curtir %d %s no %s"), FMath::Min(Hides, Tannery->GetFree()), Hides == 1 ? TEXT("pele") : TEXT("peles"), *Station->DisplayName.ToString())
+			? FString::Printf(TEXT("%s %s %s"), *Tannery->Verb, *Tannery->Counted(FMath::Min(Hides, Tannery->GetFree())), *Tannery->Where)
 			: FString::Printf(TEXT("Usar %s"), *Station->DisplayName.ToString());
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::FromString(State.IsEmpty() ? Action : FString::Printf(TEXT("%s  (%s)"), *Action, *State)));
@@ -503,7 +503,7 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 			return;
 		}
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(Boat->IsSailboat() ? TEXT("Velejar {0} {1}") : TEXT("Remar {0} {1}")),
+		PromptText->SetText(FText::Format(FText::FromString(Boat->NeedsToClimb(Cast<ACharacter>(GetOwningPlayerPawn())) ? TEXT("Subir {0} {1}") : Boat->IsSailboat() ? TEXT("Velejar {0} {1}") : TEXT("Remar {0} {1}")),
 			FText::FromString(Boat->HasMasculineName() ? TEXT("no") : TEXT("na")), Boat->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);

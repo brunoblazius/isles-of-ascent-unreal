@@ -1191,6 +1191,27 @@ void UIoATechTreeWidget::BuildEra()
 		}
 	};
 
+	// The rows of every lane come first: they decide which leaves of a wide fan move to a further column.
+	TMap<EIoATechBranch, int32> LaneRows;
+	for (const EIoATechBranch LaneBranch : BranchOrder)
+	{
+		TArray<UIoARecipeData*> Roots;
+		for (UIoARecipeData* Recipe : Recipes)
+		{
+			if (Branch[Recipe] == LaneBranch && !Parent.Contains(Recipe))
+			{
+				Roots.Add(Recipe);
+			}
+		}
+		Roots.Sort(ByDepthThenName);
+		NextRow = 0;
+		for (UIoARecipeData* Root : Roots)
+		{
+			Assign(Root);
+		}
+		LaneRows.Add(LaneBranch, NextRow);
+	}
+
 	// Columns: one step right of the furthest prerequisite in the era (plus the fan offset).
 	TMap<UIoARecipeData*, int32> Column;
 	TArray<UIoARecipeData*> ByDepth = Recipes;
@@ -1221,23 +1242,10 @@ void UIoATechTreeWidget::BuildEra()
 	TArray<FLane> Lanes;
 	for (const EIoATechBranch LaneBranch : BranchOrder)
 	{
-		TArray<UIoARecipeData*> Roots;
-		for (UIoARecipeData* Recipe : Recipes)
-		{
-			if (Branch[Recipe] == LaneBranch && !Parent.Contains(Recipe))
-			{
-				Roots.Add(Recipe);
-			}
-		}
-		if (Roots.IsEmpty())
+		const int32 Rows = LaneRows[LaneBranch];
+		if (Rows == 0)
 		{
 			continue;
-		}
-		Roots.Sort(ByDepthThenName);
-		NextRow = 0;
-		for (UIoARecipeData* Root : Roots)
-		{
-			Assign(Root);
 		}
 		for (UIoARecipeData* Recipe : Recipes)
 		{
@@ -1246,8 +1254,8 @@ void UIoATechTreeWidget::BuildEra()
 				Pos.Add(Recipe, FVector2D(TreeLeft + Column[Recipe] * ColumnStep, Top + LaneLabel + Row[Recipe] * RowStep));
 			}
 		}
-		Lanes.Add({Top, LaneLabel + NextRow * RowStep, LaneBranch});
-		Top += LaneLabel + NextRow * RowStep + LaneGap;
+		Lanes.Add({Top, LaneLabel + Rows * RowStep, LaneBranch});
+		Top += LaneLabel + Rows * RowStep + LaneGap;
 	}
 	View->ContentSize = FVector2D(ContentWidth, Top);
 	Links->SetVisibility(ESlateVisibility::HitTestInvisible);

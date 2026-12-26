@@ -102,6 +102,10 @@ struct FIoASavedPiece
 	/** Seconds left on each running clock of a piece (hides curing in a tannery). */
 	UPROPERTY()
 	TArray<float> Timers;
+
+	/** Index in BuiltBoats of the boat it is on (Transform is then on that boat's deck grid); -1 = on land. */
+	UPROPERTY()
+	int32 Boat = INDEX_NONE;
 };
 
 /** A stack lying on the ground. */
@@ -148,6 +152,10 @@ public:
 
 	UPROPERTY()
 	TArray<FIoASavedPiece> Pieces;
+
+	/** Where the deck grid of each boat put together from pieces is (older saves have none). */
+	UPROPERTY()
+	TArray<FTransform> BuiltBoats;
 
 	UPROPERTY()
 	TArray<FIoASavedHarvest> Harvested;

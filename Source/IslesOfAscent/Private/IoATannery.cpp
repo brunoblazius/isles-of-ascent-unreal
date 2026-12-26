@@ -11,6 +11,12 @@ AIoATannery::AIoATannery()
 	DisplayName = FText::FromString(TEXT("Curtume"));
 }
 
+int32 AIoATannery::BatchesFrom(int32 Raw, int32 FuelCount) const
+{
+	const int32 ByRaw = Raw / FMath::Max(1, RawPerBatch);
+	return Fuel && FuelPerBatch > 0 ? FMath::Min(ByRaw, FuelCount / FuelPerBatch) : ByRaw;
+}
+
 int32 AIoATannery::AddHides(int32 Count)
 {
 	const int32 Added = FMath::Clamp(Count, 0, GetFree());

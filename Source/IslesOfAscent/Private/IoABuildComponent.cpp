@@ -13,10 +13,13 @@
 #include "GameFramework/PlayerController.h"
 #include "IoABuildMenuWidget.h"
 #include "IoABoat.h"
+#include "IoABoatData.h"
 #include "IoABuildPiece.h"
+#include "IoABuiltBoat.h"
 #include "IoAChest.h"
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
+#include "IoADroppedItem.h"
 #include "IoAInventoryComponent.h"
 #include "IoAPlaceableData.h"
 #include "IoARecipeData.h"
@@ -51,6 +54,18 @@ namespace
 
 	/** How far a floor may stand above the ground to stay level with its neighbours (the thatch floor's stilts are 3 m). */
 	constexpr float MaxStilt = 290.f;
+
+	/** Hull and rig of a built boat: placed by the boat's own rules. */
+	bool IsBoatPart(EIoASnap Snap)
+	{
+		return Snap >= EIoASnap::BoatBase && Snap <= EIoASnap::BoatLadder;
+	}
+
+	/** Surfaces things stand on. */
+	bool IsFloorLike(EIoASnap Snap)
+	{
+		return Snap == EIoASnap::Floor || Snap == EIoASnap::Ceiling || Snap == EIoASnap::BoatBase;
+	}
 
 	float Snap90(float Yaw)
 	{
@@ -188,7 +203,7 @@ void UIoABuildComponent::OnRotate(const FInputActionValue& Value)
 {
 	if (SelectedRecipe)
 	{
-		const float Step = PlaceableOf(SelectedRecipe)->Snap == EIoASnap::Free || PlaceableOf(SelectedRecipe)->Snap == EIoASnap::Water ? 15.f : 90.f;
+		const float Step = PlaceableOf(SelectedRecipe)->Snap == EIoASnap::Free || PlaceableOf(SelectedRecipe)->Snap == EIoASnap::Water || PlaceableOf(SelectedRecipe)->Snap == EIoASnap::BoatBase ? 15.f : 90.f;
 		Yaw = FMath::Fmod(Yaw + Step * FMath::Sign(Value.Get<float>()) + 360.f, 360.f);
 	}
 }
@@ -229,9 +244,11 @@ bool UIoABuildComponent::HandlePrimary()
 	}
 	FTransform Transform;
 	FText Reason;
-	if (ComputePlacement(SelectedRecipe, Yaw, Transform, Reason))
+	AIoABuiltBoat* Boat = nullptr;
+	if (ComputePlacement(SelectedRecipe, Yaw, Transform, Boat, Reason))
 	{
-		Server_Place(SelectedRecipe, Transform);
+		// On a boat the spot travels with it: send it on the boat's own grid.
+		Server_Place(SelectedRecipe, Boat ? Transform.GetRelativeTransform(Boat->GetDeckTransform()) : Transform, Boat);
 		// Pieces built from the crafting screen are one-offs: back to normal play once it is down.
 		const UIoAPlaceableData* Placeable = PlaceableOf(SelectedRecipe);
 		if (Placeable && Placeable->bBuildFromCrafting)
@@ -277,7 +294,7 @@ bool UIoABuildComponent::SurfaceBelow(const FVector& Location, float& OutZ) cons
 		}
 		const AIoABuildPiece* Piece = Cast<AIoABuildPiece>(Hit.GetActor());
 		const UIoAPlaceableData* Placeable = Piece ? PlaceableOf(Piece->GetRecipe()) : nullptr;
-		if (Placeable && Placeable->Snap != EIoASnap::Floor && Placeable->Snap != EIoASnap::Free && Placeable->Snap != EIoASnap::Ceiling)
+		if (Placeable && !IsFloorLike(Placeable->Snap) && Placeable->Snap != EIoASnap::Free && Placeable->Snap != EIoASnap::BoatEnd && Placeable->Snap != EIoASnap::BoatEdge)
 		{
 			Params.AddIgnoredActor(Piece);
 			continue;
@@ -288,15 +305,37 @@ bool UIoABuildComponent::SurfaceBelow(const FVector& Location, float& OutZ) cons
 	return false;
 }
 
-bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float InYaw, FTransform& Out, FText& Reason) const
+bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float InYaw, FTransform& Out, AIoABuiltBoat*& OutBoat, FText& Reason) const
 {
+	OutBoat = nullptr;
 	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
 	FHitResult Hit;
-	if (!Placeable || (!TraceView(Hit) && Placeable->Snap != EIoASnap::Water))
+	const bool bHit = Placeable && TraceView(Hit);
+	if (Placeable && IsBoatPart(Placeable->Snap))
+	{
+		return ComputeBoatPlacement(Recipe, InYaw, Hit, bHit, Out, OutBoat, Reason);
+	}
+	if (!Placeable || (!bHit && Placeable->Snap != EIoASnap::Water))
 	{
 		Reason = FText::FromString(TEXT("Mire no chão"));
 		return false;
 	}
+
+	// Aboard a built boat everything below happens on the boat's own grid, whatever its heading and tilt.
+	const AIoABuiltBoat* Boat = AIoABuiltBoat::Of(Hit.GetActor());
+	OutBoat = const_cast<AIoABuiltBoat*>(Boat);
+	const FTransform Frame = Boat ? Boat->GetDeckTransform() : FTransform::Identity;
+	Hit.ImpactPoint = Frame.InverseTransformPosition(Hit.ImpactPoint);
+	Hit.ImpactNormal = Frame.InverseTransformVectorNoScale(Hit.ImpactNormal);
+	/** A piece's data if it belongs to the same boat (or to the land). */
+	auto DataOf = [Boat](const AIoABuildPiece* Piece) { return AIoABuiltBoat::Of(Piece) == Boat ? PlaceableOf(Piece->GetRecipe()) : nullptr; };
+	auto PlaceOf = [&Frame](const AIoABuildPiece* Piece) { return Frame.InverseTransformPosition(Piece->GetActorLocation()); };
+	auto YawOf = [&Frame](const AIoABuildPiece* Piece) { return Frame.InverseTransformRotation(Piece->GetActorQuat()).Rotator().Yaw; };
+	auto TopOf = [Boat, &PlaceOf](const AIoABuildPiece* Piece)
+	{
+		const UStaticMesh* Look = Piece->Mesh ? Piece->Mesh->GetStaticMesh().Get() : nullptr;
+		return Boat && Look ? PlaceOf(Piece).Z + Look->GetBoundingBox().Max.Z : Piece->GetComponentsBoundingBox().Max.Z;
+	};
 
 	const float G = GridSize;
 	const EIoASnap Snap = Placeable->Snap;
@@ -308,46 +347,23 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 	const bool bAttached = Snap == EIoASnap::SlopeEnd || Snap == EIoASnap::SlopeRidge || Snap == EIoASnap::Ladder || Snap == EIoASnap::Overlay;
 	auto Refuse = [&](const TCHAR* Why)
 	{
-		Out = FTransform(FRotator(0.f, PieceYaw + Placeable->YawOffset, 0.f), Location);
+		Out = FTransform(FRotator(0.f, PieceYaw + Placeable->YawOffset, 0.f), Location) * Frame;
 		Reason = FText::FromString(Why);
 		return false;
 	};
 
+	if (Boat && Snap == EIoASnap::Floor)
+	{
+		return Refuse(TEXT("No barco, use a Base de Barco"));
+	}
 	if (Snap == EIoASnap::Water)
 	{
 		// Where the view crosses the sea surface, if no land is in the way and the water there is deep enough.
-		const APawn* Pawn = Cast<APawn>(GetOwner());
-		const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
-		float Sea = 0.f;
-		if (!PC || !PC->PlayerCameraManager || !AIoABoat::WaterSurfaceAt(GetWorld(), Hit.ImpactPoint, false, Sea))
+		if (Boat || !SeaInView(Hit, Location))
 		{
 			return Refuse(TEXT("Mire na água"));
 		}
-		const FVector Start = PC->PlayerCameraManager->GetCameraLocation();
-		const FVector Dir = PC->PlayerCameraManager->GetCameraRotation().Vector();
-		const float Along = Dir.Z < -0.01f ? (Sea - Start.Z) / Dir.Z : -1.f;
-		if (Along <= 0.f || (Hit.bBlockingHit && Hit.ImpactPoint.Z > Sea + 5.f && Hit.Distance < Along))
-		{
-			return Refuse(TEXT("Mire na água"));
-		}
-		Location = Start + Dir * Along;
-		FHitResult Bed;
-		FCollisionQueryParams BedParams(SCENE_QUERY_STAT(IoABuildSeaBed), false, GetOwner());
-		for (int32 Attempt = 0; Attempt < 6; ++Attempt)
-		{
-			if (!GetWorld()->LineTraceSingleByChannel(Bed, Location + FVector(0.f, 0.f, 100.f), Location - FVector(0.f, 0.f, 3000.f), ECC_Visibility, BedParams))
-			{
-				break;
-			}
-			if (Bed.GetActor() && (Bed.GetActor()->IsA<AWaterBody>() || Bed.GetActor()->IsA<APawn>()))
-			{
-				BedParams.AddIgnoredActor(Bed.GetActor());
-				Bed = FHitResult();
-				continue;
-			}
-			break;
-		}
-		if (Bed.bBlockingHit && Sea - Bed.ImpactPoint.Z < Placeable->Height)
+		if (SeaDepth(Location) < Placeable->Height)
 		{
 			return Refuse(TEXT("Água rasa demais"));
 		}
@@ -360,12 +376,12 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			// Same place and turn as the piece under the cursor.
 			const AIoABuildPiece* Under = Cast<AIoABuildPiece>(Hit.GetActor());
 			const UIoAPlaceableData* UnderData = Under ? PlaceableOf(Under->GetRecipe()) : nullptr;
-			if (!UnderData || UnderData != Placeable->OverlayOn)
+			if (!UnderData || (Placeable->OverlayOn ? UnderData != Placeable->OverlayOn : UnderData->Snap != EIoASnap::BoatMast))
 			{
-				return Refuse(TEXT("Mire na escada certa"));
+				return Refuse(Placeable->Kit != EIoABuildKit::Boat ? TEXT("Mire na escada certa") : Placeable->OverlayOn ? TEXT("Mire numa Proa Pequena") : TEXT("Mire num mastro"));
 			}
-			PieceYaw = Under->GetActorRotation().Yaw - UnderData->YawOffset;
-			Location = Under->GetActorLocation();
+			PieceYaw = YawOf(Under) - UnderData->YawOffset;
+			Location = PlaceOf(Under);
 		}
 		else if (Snap == EIoASnap::Ladder)
 		{
@@ -375,17 +391,17 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			{
 				return Refuse(TEXT("Mire num alçapão"));
 			}
-			PieceYaw = Hatch->GetActorRotation().Yaw;
-			const FVector HatchAt = Hatch->GetActorLocation();
+			PieceYaw = YawOf(Hatch);
+			const FVector HatchAt = PlaceOf(Hatch);
 			FCollisionQueryParams Params(SCENE_QUERY_STAT(IoABuildLadder), false, GetOwner());
 			Params.AddIgnoredActor(Hatch);
 			FHitResult Below;
-			if (!GetWorld()->LineTraceSingleByChannel(Below, HatchAt - FVector(0.f, 0.f, 30.f), HatchAt - FVector(0.f, 0.f, 1200.f), ECC_Visibility, Params))
+			if (!GetWorld()->LineTraceSingleByChannel(Below, Frame.TransformPosition(HatchAt - FVector(0.f, 0.f, 30.f)), Frame.TransformPosition(HatchAt - FVector(0.f, 0.f, 1200.f)), ECC_Visibility, Params))
 			{
 				Location = HatchAt;
 				return Refuse(TEXT("Sem chão embaixo do alçapão"));
 			}
-			Location = FVector(HatchAt.X, HatchAt.Y, Below.ImpactPoint.Z);
+			Location = FVector(HatchAt.X, HatchAt.Y, Frame.InverseTransformPosition(Below.ImpactPoint).Z);
 			Scale.Z = FMath::Max(0.3f, (HatchAt.Z - Location.Z) / FMath::Max(1.f, Placeable->Height));
 		}
 		else
@@ -396,17 +412,17 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			{
 				return Refuse(TEXT("Mire numa telha diagonal"));
 			}
-			PieceYaw = Tile->GetActorRotation().Yaw - TileData->YawOffset;
-			const FRotator Frame(0.f, PieceYaw, 0.f);
-			const FVector TileAt = Tile->GetActorLocation();
+			PieceYaw = YawOf(Tile) - TileData->YawOffset;
+			const FRotator Facing(0.f, PieceYaw, 0.f);
+			const FVector TileAt = PlaceOf(Tile);
 			if (Snap == EIoASnap::SlopeEnd)
 			{
-				const FVector Side = Frame.RotateVector(FVector::ForwardVector);
+				const FVector Side = Facing.RotateVector(FVector::ForwardVector);
 				Location = TileAt + Side * (G / 2.f) * (FVector::DotProduct(Hit.ImpactPoint - TileAt, Side) >= 0.f ? 1.f : -1.f);
 			}
 			else
 			{
-				Location = TileAt - Frame.RotateVector(FVector::RightVector) * (G / 2.f);
+				Location = TileAt - Facing.RotateVector(FVector::RightVector) * (G / 2.f);
 				Location.Z += TileData->Height;
 			}
 		}
@@ -471,11 +487,11 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		float Top = -TNumericLimits<float>::Max();
 		for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 		{
-			const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
+			const UIoAPlaceableData* Other = DataOf(*It);
 			const float Reach2D = Other && Other->Snap == EIoASnap::Post ? Around + G * 0.25f : Around;
-			if (Other && (Other->Snap == EIoASnap::Wall || Other->Snap == EIoASnap::Post) && FVector::Dist2D(It->GetActorLocation(), Location) <= Reach2D)
+			if (Other && (Other->Snap == EIoASnap::Wall || Other->Snap == EIoASnap::Post) && FVector::Dist2D(PlaceOf(*It), Location) <= Reach2D)
 			{
-				const float ThisTop = It->GetActorLocation().Z + Other->Height;
+				const float ThisTop = PlaceOf(*It).Z + Other->Height;
 				const bool bBetter = Snap == EIoASnap::Ceiling
 					? FMath::Abs(ThisTop - Hit.ImpactPoint.Z) < FMath::Abs(Top - Hit.ImpactPoint.Z)
 					: ThisTop > Top;
@@ -506,11 +522,11 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			// No walls or pillars here: carry on level from an upper floor beside it.
 			for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 			{
-				const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
-				if (Other && Other->Snap == EIoASnap::Ceiling && FVector::Dist2D(It->GetActorLocation(), Location) <= G * 1.05f
-					&& (Top == -TNumericLimits<float>::Max() || FMath::Abs(It->GetActorLocation().Z - Hit.ImpactPoint.Z) < FMath::Abs(Top - Hit.ImpactPoint.Z)))
+				const UIoAPlaceableData* Other = DataOf(*It);
+				if (Other && Other->Snap == EIoASnap::Ceiling && FVector::Dist2D(PlaceOf(*It), Location) <= G * 1.05f
+					&& (Top == -TNumericLimits<float>::Max() || FMath::Abs(PlaceOf(*It).Z - Hit.ImpactPoint.Z) < FMath::Abs(Top - Hit.ImpactPoint.Z)))
 				{
-					Top = It->GetActorLocation().Z;
+					Top = PlaceOf(*It).Z;
 				}
 			}
 		}
@@ -528,10 +544,10 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		float Top = -TNumericLimits<float>::Max();
 		for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 		{
-			const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
-			const FVector There = It->GetActorLocation();
+			const UIoAPlaceableData* Other = DataOf(*It);
+			const FVector There = PlaceOf(*It);
 			if (Other && Other->Snap == EIoASnap::Slope && FVector::Dist2D(There, Location + Downhill * G) <= G * 0.2f
-				&& FMath::Abs(FMath::FindDeltaAngleDegrees(It->GetActorRotation().Yaw - Other->YawOffset, PieceYaw)) < 10.f)
+				&& FMath::Abs(FMath::FindDeltaAngleDegrees(YawOf(*It) - Other->YawOffset, PieceYaw)) < 10.f)
 			{
 				Top = FMath::Max(Top, There.Z + Other->Height);
 			}
@@ -545,10 +561,10 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			// Ramps and stairs start on the floor of their own cell (the floor nearest the cursor).
 			for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 			{
-				const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
-				if (Other && (Other->Snap == EIoASnap::Floor || Other->Snap == EIoASnap::Ceiling) && FVector::Dist2D(It->GetActorLocation(), Location) < G * 0.2f)
+				const UIoAPlaceableData* Other = DataOf(*It);
+				if (Other && IsFloorLike(Other->Snap) && FVector::Dist2D(PlaceOf(*It), Location) < G * 0.2f)
 				{
-					const float FloorTop = It->GetComponentsBoundingBox().Max.Z;
+					const float FloorTop = TopOf(*It);
 					if (Top == -TNumericLimits<float>::Max() || FMath::Abs(FloorTop - Hit.ImpactPoint.Z) < FMath::Abs(Top - Hit.ImpactPoint.Z))
 					{
 						Top = FloorTop;
@@ -566,11 +582,11 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 				const FVector Uphill = -FRotator(0.f, TryYaw, 0.f).RotateVector(FVector::RightVector);
 				for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 				{
-					const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
-					if (Other && (Other->Snap == EIoASnap::Floor || Other->Snap == EIoASnap::Ceiling)
-						&& FVector::Dist2D(It->GetActorLocation(), Location + Uphill * G) < G * 0.2f)
+					const UIoAPlaceableData* Other = DataOf(*It);
+					if (Other && IsFloorLike(Other->Snap)
+						&& FVector::Dist2D(PlaceOf(*It), Location + Uphill * G) < G * 0.2f)
 					{
-						Top = It->GetComponentsBoundingBox().Max.Z - Placeable->Height;
+						Top = TopOf(*It) - Placeable->Height;
 						PieceYaw = TryYaw;
 						break;
 					}
@@ -590,9 +606,14 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 	else
 	{
 		float Z;
-		if (!SurfaceBelow(Location, Z))
+		if (!SurfaceBelow(Frame.TransformPosition(Location), Z))
 		{
 			return Refuse(TEXT("Sem chão aqui"));
+		}
+		if (Boat)
+		{
+			const FVector Over = Frame.TransformPosition(Location);
+			Z = Frame.InverseTransformPosition(FVector(Over.X, Over.Y, Z)).Z;
 		}
 		// Floors stand Height above the ground (stilts), so grass stays under the boards.
 		Location.Z = Z + (Snap == EIoASnap::Floor && !Cast<AIoABuildPiece>(Hit.GetActor()) ? Placeable->Height : 0.f);
@@ -601,8 +622,8 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			// Next to another floor, line up with it so a house has one level floor: the stilts (3 m) reach down to lower ground.
 			for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 			{
-				const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
-				const FVector There = It->GetActorLocation();
+				const UIoAPlaceableData* Other = DataOf(*It);
+				const FVector There = PlaceOf(*It);
 				if (Other && Other->Snap == EIoASnap::Floor && FVector::Dist2D(There, Location) <= G * 1.05f && There.Z - Z > -20.f && There.Z - Z < MaxStilt)
 				{
 					Location.Z = There.Z;
@@ -617,19 +638,18 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			// with a storey above, the floor nearest the cursor.
 			const AIoABuildPiece* Floor = nullptr;
 			const float FloorReach = Snap == EIoASnap::Post ? G * 0.75f : G * 0.55f;
-			auto TopOf = [](const AIoABuildPiece* Piece) { return Piece->GetComponentsBoundingBox().Max.Z; };
 			for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 			{
-				const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
-				if (Other && (Other->Snap == EIoASnap::Floor || Other->Snap == EIoASnap::Ceiling) && FVector::Dist2D(It->GetActorLocation(), Location) <= FloorReach
+				const UIoAPlaceableData* Other = DataOf(*It);
+				if (Other && IsFloorLike(Other->Snap) && FVector::Dist2D(PlaceOf(*It), Location) <= FloorReach
 					&& (!Floor || FMath::Abs(TopOf(*It) - Hit.ImpactPoint.Z) < FMath::Abs(TopOf(Floor) - Hit.ImpactPoint.Z)))
 				{
 					Floor = *It;
 				}
 			}
-			if (Floor && (Snap == EIoASnap::Stairs || Snap == EIoASnap::Post || Floor->GetComponentsBoundingBox().Max.Z > Location.Z))
+			if (Floor && (Snap == EIoASnap::Stairs || Snap == EIoASnap::Post || TopOf(Floor) > Location.Z))
 			{
-				Location.Z = Floor->GetComponentsBoundingBox().Max.Z;
+				Location.Z = TopOf(Floor);
 			}
 			if (Snap == EIoASnap::Wall)
 			{
@@ -639,8 +659,8 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 					bRaised = false;
 					for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 					{
-						const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
-						const FVector There = It->GetActorLocation();
+						const UIoAPlaceableData* Other = DataOf(*It);
+						const FVector There = PlaceOf(*It);
 						if (Other && Other->Snap == EIoASnap::Wall && FVector::Dist2D(There, Location) < 20.f && FMath::Abs(There.Z - Location.Z) < 30.f)
 						{
 							Location.Z = There.Z + Other->Height;
@@ -657,26 +677,31 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 					return Refuse(TEXT("A escada vai na borda de um piso"));
 				}
 				// Turn the steps (local -Y) away from the floor.
-				const FVector Away = (Location - Floor->GetActorLocation()).GetSafeNormal2D();
+				const FVector Away = (Location - PlaceOf(Floor)).GetSafeNormal2D();
 				PieceYaw = FMath::RadiansToDegrees(FMath::Atan2(Away.X, -Away.Y));
 			}
 		}
 	}
 	Location += FRotator(0.f, PieceYaw, 0.f).RotateVector(Placeable->LocalOffset);
 	PieceYaw += Placeable->YawOffset;
-	Out = FTransform(FRotator(0.f, PieceYaw, 0.f), Location, Scale);
+	Out = FTransform(FRotator(0.f, PieceYaw, 0.f), Location, Scale) * Frame;
 
-	if (FVector::Dist2D(Location, GetOwner()->GetActorLocation()) > Reach)
-	{
-		Reason = FText::FromString(TEXT("Longe demais"));
-		return false;
-	}
 	if ((Placeable->Snap == EIoASnap::Free || Placeable->Snap == EIoASnap::Floor) && Hit.ImpactNormal.Z < 0.7f && !Cast<AIoABuildPiece>(Hit.GetActor()) && !bLevelledWithNeighbour)
 	{
 		Reason = FText::FromString(TEXT("Terreno inclinado demais"));
 		return false;
 	}
-	if (IsOccupied(Recipe, Out))
+	return CheckPlacement(Recipe, Out, Reason);
+}
+
+bool UIoABuildComponent::CheckPlacement(const UIoARecipeData* Recipe, const FTransform& Transform, FText& Reason) const
+{
+	if (FVector::Dist2D(Transform.GetLocation(), GetOwner()->GetActorLocation()) > Reach)
+	{
+		Reason = FText::FromString(TEXT("Longe demais"));
+		return false;
+	}
+	if (IsOccupied(Recipe, Transform))
 	{
 		Reason = FText::FromString(TEXT("Espaço ocupado"));
 		return false;
@@ -696,15 +721,126 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 	return true;
 }
 
+bool UIoABuildComponent::SeaInView(const FHitResult& Hit, FVector& OutAt) const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	float Sea = 0.f;
+	if (!PC || !PC->PlayerCameraManager || !AIoABoat::WaterSurfaceAt(GetWorld(), Hit.bBlockingHit ? FVector(Hit.ImpactPoint) : GetOwner()->GetActorLocation(), false, Sea))
+	{
+		return false;
+	}
+	const FVector Start = PC->PlayerCameraManager->GetCameraLocation();
+	const FVector Dir = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	const float Along = Dir.Z < -0.01f ? (Sea - Start.Z) / Dir.Z : -1.f;
+	OutAt = Start + Dir * Along;
+	return Along > 0.f && !(Hit.bBlockingHit && Hit.ImpactPoint.Z > Sea + 5.f && Hit.Distance < Along);
+}
+
+float UIoABuildComponent::SeaDepth(const FVector& Location) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IoABuildSeaBed), false, GetOwner());
+	for (int32 Attempt = 0; Attempt < 12; ++Attempt)
+	{
+		FHitResult Bed;
+		if (!GetWorld()->LineTraceSingleByChannel(Bed, Location + FVector(0.f, 0.f, 100.f), Location - FVector(0.f, 0.f, 3000.f), ECC_Visibility, Params))
+		{
+			break;
+		}
+		const AActor* Other = Bed.GetActor();
+		if (Other && (Other->IsA<AWaterBody>() || Other->IsA<APawn>() || AIoABoat::Under(Other)))
+		{
+			Params.AddIgnoredActor(Other);
+			continue;
+		}
+		return Location.Z - Bed.ImpactPoint.Z;
+	}
+	return 3000.f;
+}
+
+bool UIoABuildComponent::ComputeBoatPlacement(const UIoARecipeData* Recipe, float InYaw, const FHitResult& Hit, bool bHit, FTransform& Out, AIoABuiltBoat*& OutBoat, FText& Reason) const
+{
+	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
+	const bool bBase = Placeable->Snap == EIoASnap::BoatBase;
+	auto Refuse = [&](const TCHAR* Why)
+	{
+		Reason = FText::FromString(Why);
+		return false;
+	};
+	// Aim at the boat itself, or at the water beside it.
+	FVector Aim = bHit ? FVector(Hit.ImpactPoint) : GetOwner()->GetActorLocation();
+	AIoABuiltBoat* Boat = bHit ? AIoABuiltBoat::Of(Hit.GetActor()) : nullptr;
+	const bool bAboard = Boat != nullptr;
+	const float Draft = Placeable->Boat ? Placeable->Boat->Draft : 95.f;
+	if (!Boat)
+	{
+		const bool bSea = SeaInView(Hit, Aim);
+		Out = FTransform(FRotator(0.f, InYaw + Placeable->YawOffset, 0.f), Aim - FVector(0.f, 0.f, bBase && bSea ? Draft : 0.f));
+		if (!bSea)
+		{
+			return Refuse(bBase ? TEXT("Mire na água") : TEXT("Mire no barco"));
+		}
+		float Nearest = AIoABuiltBoat::Grid * 1.2f;
+		for (TActorIterator<AIoABuiltBoat> It(GetWorld()); It; ++It)
+		{
+			if (It->IsUsable() && It->DistanceTo(Aim) < Nearest)
+			{
+				Boat = *It;
+				Nearest = It->DistanceTo(Aim);
+			}
+		}
+	}
+	if (!Boat)
+	{
+		if (!bBase)
+		{
+			return Refuse(TEXT("Mire no barco"));
+		}
+		for (TActorIterator<AIoABoat> It(GetWorld()); It; ++It)
+		{
+			if (It->IsUsable() && It->DistanceTo(Aim) < AIoABuiltBoat::Grid)
+			{
+				return Refuse(TEXT("Perto demais de outro barco"));
+			}
+		}
+		if (SeaDepth(Aim) < Placeable->Height)
+		{
+			return Refuse(TEXT("Água rasa demais"));
+		}
+		return CheckPlacement(Recipe, Out, Reason);
+	}
+	OutBoat = Boat;
+	const FTransform Deck = Boat->GetDeckTransform();
+	if (Placeable->Snap == EIoASnap::BoatHelm && (!bAboard || Hit.ImpactNormal.Z < 0.7f))
+	{
+		Out = FTransform(FRotator(0.f, InYaw + Placeable->YawOffset, 0.f), Aim);
+		return Refuse(TEXT("Mire no convés"));
+	}
+	FTransform Relative;
+	const bool bSpot = Boat->FindSpot(Placeable, Deck.InverseTransformPosition(Aim), InYaw, Relative, Reason);
+	Out = Relative * Deck;
+	if (!bSpot)
+	{
+		return false;
+	}
+	if (bBase && SeaDepth(Out.GetLocation() + FVector(0.f, 0.f, Draft)) < Placeable->Height)
+	{
+		return Refuse(TEXT("Água rasa demais"));
+	}
+	return CheckPlacement(Recipe, Out, Reason);
+}
+
 bool UIoABuildComponent::IsOccupied(const UIoARecipeData* Recipe, const FTransform& Transform) const
 {
 	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
-	const float Radius = Placeable->Snap == EIoASnap::Water ? 300.f : Placeable->Snap == EIoASnap::Free ? 80.f : 20.f;
+	// Boats keep half the longer hull between them.
+	const auto BoatRoom = [](const UIoAPlaceableData* Data) { return Data && Data->Boat ? FMath::Max(300.f, float(Data->Boat->HalfSize.X * Data->Boat->HullScale * 0.8f)) : 300.f; };
+	const float Radius = Placeable->Snap == EIoASnap::Water ? BoatRoom(Placeable) : Placeable->Snap == EIoASnap::Free ? 80.f : 20.f;
 	for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 	{
 		const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
 		const bool bSameKind = Other ? Other->Snap == Placeable->Snap : Placeable->Snap == EIoASnap::Free;
-		if (bSameKind && FVector::Dist(It->GetActorLocation(), Transform.GetLocation()) < Radius)
+		if (bSameKind && FVector::Dist(It->GetActorLocation(), Transform.GetLocation()) < (Placeable->Snap == EIoASnap::Water ? FMath::Max(Radius, BoatRoom(Other)) : Radius))
 		{
 			return true;
 		}
@@ -796,7 +932,8 @@ void UIoABuildComponent::UpdateGhost()
 	}
 
 	FTransform Transform;
-	bValid = ComputePlacement(SelectedRecipe, Yaw, Transform, BlockReason);
+	AIoABuiltBoat* OnBoat = nullptr;
+	bValid = ComputePlacement(SelectedRecipe, Yaw, Transform, OnBoat, BlockReason);
 	Ghost->SetWorldTransform(Transform);
 	Ghost->SetVisibility(true);
 	if (GhostMID)
@@ -814,8 +951,13 @@ void UIoABuildComponent::HideGhost()
 	}
 }
 
-void UIoABuildComponent::Server_Place_Implementation(UIoARecipeData* Recipe, FTransform Transform)
+void UIoABuildComponent::Server_Place_Implementation(UIoARecipeData* Recipe, FTransform Transform, AIoABuiltBoat* Boat)
 {
+	const FTransform Relative = Transform;
+	if (Boat)
+	{
+		Transform = Relative * Boat->GetDeckTransform();
+	}
 	UIoAInventoryComponent* Inv = GetInventory();
 	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
 	if (!Inv || !Placeable || !CanBuild(Recipe) || !Inv->IsRecipeUnlocked(Recipe)
@@ -830,6 +972,27 @@ void UIoABuildComponent::Server_Place_Implementation(UIoARecipeData* Recipe, FTr
 			return;
 		}
 	}
+	if (IsBoatPart(Placeable->Snap))
+	{
+		// The same rules again here: two players may have picked the same edge.
+		FTransform Spot;
+		FText Why;
+		if (Boat ? !Boat->FindSpot(Placeable, Relative.GetLocation(), Relative.Rotator().Yaw - Placeable->YawOffset, Spot, Why) || FVector::Dist(Spot.GetLocation(), Relative.GetLocation()) > 60.f
+			: Placeable->Snap != EIoASnap::BoatBase)
+		{
+			return;
+		}
+		if (!Boat)
+		{
+			// The first square: the grid's corner is half a square away from its middle.
+			const FTransform InCell(FVector(AIoABuiltBoat::Grid * 0.5f, AIoABuiltBoat::Grid * 0.5f, 0.f));
+			Boat = AIoABuiltBoat::Start(GetWorld(), InCell.Inverse() * Transform);
+			if (!Boat)
+			{
+				return;
+			}
+		}
+	}
 
 	TSubclassOf<AIoABuildPiece> Class = Placeable->PieceClass ? Placeable->PieceClass : TSubclassOf<AIoABuildPiece>(AIoABuildPiece::StaticClass());
 	FActorSpawnParameters Params;
@@ -839,7 +1002,15 @@ void UIoABuildComponent::Server_Place_Implementation(UIoARecipeData* Recipe, FTr
 	{
 		return;
 	}
+	if (Boat)
+	{
+		Boat->Take(Piece, Transform.GetRelativeTransform(Boat->GetDeckTransform()));
+	}
 	Piece->Setup(Recipe);
+	if (Boat)
+	{
+		Boat->RebuildLayout();
+	}
 	for (const FIoAItemStack& Cost : Recipe->Ingredients)
 	{
 		Inv->RemoveItem(Cost.Item, Cost.Count);
@@ -862,6 +1033,12 @@ void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
 	const UIoARecipeData* Recipe = Piece ? Piece->GetRecipe() : nullptr;
 	if (!Inv || !Recipe || !HasBuildTool() || FVector::Dist2D(Piece->GetActorLocation(), GetOwner()->GetActorLocation()) > Reach + 100.f)
 	{
+		return;
+	}
+	AIoABuiltBoat* Boat = AIoABuiltBoat::Of(Piece);
+	if (FText Why; Boat && !Boat->CanRemove(Piece, Why))
+	{
+		Inv->SendNotice(Why);
 		return;
 	}
 	// A chest is emptied into the bag first; one whose contents do not fit stays up.
@@ -887,23 +1064,49 @@ void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
 		}
 		AIoATannery* Tannery = Cast<AIoATannery>(Station);
 		const int32 Hides = Tannery ? Tannery->GetCuring() : 0;
-		const bool bHidesFit = !Tannery || !Tannery->RawHide || Hides == 0 || Inv->GetSpaceFor(Tannery->RawHide) >= Hides;
+		// What is still curing comes back too (with its fuel), or nothing does.
+		bool bHidesFit = true;
+		if (Hides > 0 && Tannery->RawHide && Station->Storage->IsEmpty())
+		{
+			const int32 Raw = Hides * Tannery->RawPerBatch;
+			const int32 FuelCount = Tannery->Fuel ? Hides * Tannery->FuelPerBatch : 0;
+			const int32 GotRaw = Inv->AddItem(Tannery->RawHide, Raw);
+			const int32 GotFuel = FuelCount > 0 ? Inv->AddItem(Tannery->Fuel, FuelCount) : 0;
+			bHidesFit = GotRaw == Raw && GotFuel == FuelCount;
+			if (bHidesFit)
+			{
+				Tannery->TakeHidesBack();
+			}
+			else
+			{
+				Inv->RemoveItem(Tannery->RawHide, GotRaw);
+				if (GotFuel > 0)
+				{
+					Inv->RemoveItem(Tannery->Fuel, GotFuel);
+				}
+			}
+		}
 		if (!Station->Storage->IsEmpty() || !bHidesFit)
 		{
 			Inv->SendNotice(FText::FromString(TEXT("A mochila não tem espaço para o que está na bancada")));
 			return;
 		}
-		if (Tannery && Hides > 0 && Tannery->RawHide)
-		{
-			Inv->AddItem(Tannery->RawHide, Tannery->TakeHidesBack());
-		}
 	}
 	const float Refund = PlaceableOf(Recipe) ? PlaceableOf(Recipe)->RefundFraction : 0.5f;
 	for (const FIoAItemStack& Cost : Recipe->Ingredients)
 	{
-		Inv->AddItem(Cost.Item, FMath::FloorToInt(Cost.Count * Refund));
+		// What does not fit in the bag lands on the ground instead of being lost.
+		const int32 Back = FMath::FloorToInt(Cost.Count * Refund);
+		if (const int32 Left = Back - Inv->AddItem(Cost.Item, Back); Left > 0)
+		{
+			AIoADroppedItem::Throw(GetOwner(), Cost.Item, Left);
+		}
 	}
 	Piece->Destroy();
+	if (Boat)
+	{
+		Boat->RebuildLayout();
+	}
 	Inv->PlayToolSwing();
 	Inv->WearEquipped(EIoAEquipSlot::Hand, 1.f);
 }

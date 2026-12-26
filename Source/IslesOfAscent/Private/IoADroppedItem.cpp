@@ -197,7 +197,7 @@ void AIoADroppedItem::Settle()
 
 	float Sea = 0.f;
 	const bool bSea = AIoABoat::WaterSurfaceAt(GetWorld(), Here, false, Sea);
-	AIoABoat* Boat = bGround ? Cast<AIoABoat>(Ground.GetActor()) : nullptr;
+	AIoABoat* Boat = bGround ? AIoABoat::Under(Ground.GetActor()) : nullptr;
 	const bool bWet = !Boat && bSea && Here.Z < Sea + 400.f && (!bGround || Ground.ImpactPoint.Z < Sea - WadingDepth);
 	if (!Boat && GetAttachParentActor())
 	{

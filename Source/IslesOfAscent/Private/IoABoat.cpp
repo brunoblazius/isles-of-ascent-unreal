@@ -89,10 +89,11 @@ AIoABoat::AIoABoat()
 	Sail->SetVisibility(false);
 
 	Pennant = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pennant"));
+	Wheel = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Wheel"));
 	Sheet = CreateDefaultSubobject<USplineMeshComponent>(TEXT("Sheet"));
 	SheetTail = CreateDefaultSubobject<USplineMeshComponent>(TEXT("SheetTail"));
 	Jib = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Jib"));
-	for (UStaticMeshComponent* Part : { Pennant.Get(), Jib.Get(), static_cast<UStaticMeshComponent*>(Sheet.Get()), static_cast<UStaticMeshComponent*>(SheetTail.Get()) })
+	for (UStaticMeshComponent* Part : { Pennant.Get(), Jib.Get(), Wheel.Get(), static_cast<UStaticMeshComponent*>(Sheet.Get()), static_cast<UStaticMeshComponent*>(SheetTail.Get()) })
 	{
 		Part->SetupAttachment(Mesh);
 		Part->SetMobility(EComponentMobility::Movable);
@@ -135,6 +136,37 @@ UIoARecipeData* AIoABoat::GetUpgradeRecipe() const
 	return Data && Data->UpgradeTo && Data->UpgradeTo->Placeable && Data->UpgradeTo->Placeable->Boat ? Data->UpgradeTo.Get() : nullptr;
 }
 
+AIoABoat* AIoABoat::Under(const AActor* Actor)
+{
+	for (const AActor* Next = Actor; Next; Next = Next->GetAttachParentActor())
+	{
+		if (const AIoABoat* Boat = Cast<AIoABoat>(Next))
+		{
+			return const_cast<AIoABoat*>(Boat);
+		}
+	}
+	return nullptr;
+}
+
+FVector AIoABoat::GetBoardSpot(const ACharacter* Who) const
+{
+	const UIoABoatData* Data = GetBoatData();
+	return Data ? Data->BoardSpot : FVector::ZeroVector;
+}
+
+void AIoABoat::Recentre(const FVector2D& Position, float Yaw)
+{
+	Local.Position = Position;
+	Local.Yaw = FRotator::NormalizeAxis(Yaw);
+	if (HasAuthority())
+	{
+		Net = Local;
+		ForceNetUpdate();
+	}
+	bFloatReady = false;
+	Float(0.f);
+}
+
 int32 AIoABoat::GetCapacity() const
 {
 	const UIoARecipeData* Built = GetRecipe();
@@ -175,6 +207,9 @@ void AIoABoat::ApplyBoatData()
 		Pennant->SetStaticMesh(Data->PennantMesh);
 		Pennant->SetRelativeLocation(Data->PennantSpot);
 		Pennant->SetVisibility(Data->PennantMesh != nullptr);
+		Wheel->SetStaticMesh(Data->WheelMesh);
+		Wheel->SetRelativeLocation(Data->WheelSpot);
+		Wheel->SetVisibility(Data->WheelMesh != nullptr);
 		Jib->SetStaticMesh(Data->JibMesh);
 		Jib->SetRelativeLocation(Data->JibSpot);
 		Jib->SetVisibility(Data->JibMesh != nullptr);
@@ -269,6 +304,45 @@ void AIoABoat::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetime
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIoABoat, Pilot);
 	DOREPLIFETIME(AIoABoat, Net);
+}
+
+float AIoABoat::DistanceTo(const FVector& Location) const
+{
+	const FVector Local3D = FRotator(0.f, GetActorRotation().Yaw, 0.f).UnrotateVector(Location - GetActorLocation());
+	return FVector2D(FMath::Max(0.f, FMath::Abs(Local3D.X) - HalfSize.X), FMath::Max(0.f, FMath::Abs(Local3D.Y) - HalfSize.Y)).Size();
+}
+
+bool AIoABoat::NeedsToClimb(const ACharacter* Who) const
+{
+	const UIoABoatData* Data = GetBoatData();
+	if (!Who || !Who->GetCapsuleComponent() || !Data || Data->BoardSpot.IsZero())
+	{
+		return false;
+	}
+	const FVector Feet = Who->GetActorLocation() - FVector(0.f, 0.f, Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	return DistanceTo(Feet) > 0.f || GetActorTransform().InverseTransformPosition(Feet).Z < Data->BoardSpot.Z - 60.f;
+}
+
+bool AIoABoat::IsHelmNear(const FVector& Location) const
+{
+	const UIoABoatData* Data = GetBoatData();
+	return !Data || !Data->WheelMesh || FVector::Dist2D(GetActorTransform().TransformPosition(PilotSpot), Location) < 220.f;
+}
+
+void AIoABoat::ClimbAboard(ACharacter* Who)
+{
+	if (!HasAuthority() || !NeedsToClimb(Who))
+	{
+		return;
+	}
+	const float HalfHeight = Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Deck = GetActorTransform().TransformPosition(GetBoardSpot(Who));
+	Who->SetActorLocationAndRotation(Deck + FVector(0.f, 0.f, HalfHeight + 5.f), FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	if (UCharacterMovementComponent* Move = Who->GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
+		Move->SetMovementMode(MOVE_Falling);
+	}
 }
 
 bool AIoABoat::IsLocallyPiloted() const
@@ -392,6 +466,9 @@ bool AIoABoat::IsDeepEnough(const FVector2D& At) const
 		return true;
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(IoABoatDepth), false, this);
+	TArray<AActor*> Aboard;
+	GetAttachedActors(Aboard, true, true);
+	Params.AddIgnoredActors(Aboard);
 	if (Pilot)
 	{
 		Params.AddIgnoredActor(Pilot);
@@ -405,7 +482,7 @@ bool AIoABoat::IsDeepEnough(const FVector2D& At) const
 			return true;
 		}
 		const AActor* Other = Hit.GetActor();
-		if (Other && (Other->IsA<AWaterBody>() || Other->IsA<APawn>() || Other->IsA<AIoABoat>()))
+		if (Other && (Other->IsA<AWaterBody>() || Other->IsA<APawn>() || Under(Other)))
 		{
 			Params.AddIgnoredActor(Other);
 			continue;
@@ -532,11 +609,13 @@ void AIoABoat::UpdatePilotPose()
 	Leader->SetAnimInstanceClass(UIoAHelmAnimInstance::StaticClass());
 	if (UIoAHelmAnimInstance* Helm = Cast<UIoAHelmAnimInstance>(Leader->GetAnimInstance()))
 	{
-		Helm->Board = Rudder;
 		const UIoABoatData* Data = GetBoatData();
-		Helm->bTiller = Data && Data->RudderMesh;
-		Helm->TillerGrip = Data ? Data->TillerGrip : FVector::ZeroVector;
-		Helm->Sail = Data && Data->SheetMesh ? Sail.Get() : nullptr;
+		const bool bWheel = Data && Data->WheelMesh;
+		Helm->Board = bWheel ? Wheel : Rudder;
+		Helm->bWheel = bWheel;
+		Helm->bTiller = Data && (bWheel || Data->RudderMesh);
+		Helm->TillerGrip = !Data ? FVector::ZeroVector : bWheel ? Data->WheelGrip : Data->TillerGrip;
+		Helm->Sail = Data && Data->SheetMesh && !bWheel ? Sail.Get() : nullptr;
 		Helm->SailClew = Data ? Data->SailClew : FVector::ZeroVector;
 		Helm->SeatHeight = SeatHeight * Mesh->GetRelativeScale3D().Z;
 	}
@@ -550,6 +629,11 @@ void AIoABoat::UpdateRudder(float DeltaSeconds)
 	if (const UIoABoatData* Data = GetBoatData(); Data && Data->RudderMesh)
 	{
 		Rudder->SetRelativeRotation(FRotator(0.f, RudderAngle, 0.f));  // hinged on the sternpost: it only turns
+		if (Data->WheelMesh)
+		{
+			// Turned the way the boat goes, clockwise to starboard.
+			Wheel->SetRelativeRotation(FRotator(0.f, 0.f, RudderSwing > 0.f ? -RudderAngle / RudderSwing * Data->WheelSwing : 0.f));
+		}
 		return;
 	}
 	// The board stands up along Z with its blade across Y: turn the blade along the keel, lean the handle forward
@@ -689,7 +773,7 @@ void AIoABoat::UpdateSheet()
 	const FVector Clew = Hull.InverseTransformPosition(Sail->GetComponentTransform().TransformPosition(Data->SailClew));
 	FVector Hand = Data->SheetRest, Waist = Data->SheetRest;
 	bool bHeld = false;
-	if (Pilot)
+	if (Pilot && !Data->WheelMesh)  // both hands on a wheel: the rope stays made fast
 	{
 		TInlineComponentArray<USkeletalMeshComponent*> Bodies(Pilot);
 		for (const USkeletalMeshComponent* Body : Bodies)

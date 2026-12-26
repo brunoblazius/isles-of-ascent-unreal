@@ -43,10 +43,32 @@ void AIoABuildPiece::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AIoABuildPiece::RideBoat()
+{
+	TInlineComponentArray<USceneComponent*> Parts(this);
+	for (USceneComponent* Part : Parts)
+	{
+		if (Part->Mobility != EComponentMobility::Movable)
+		{
+			Part->SetMobility(EComponentMobility::Movable);
+		}
+	}
+	ALandscapeProxy::RemoveExclusionBox(FWeakObjectPtr(this));
+}
+
+void AIoABuildPiece::OnRep_AttachmentReplication()
+{
+	if (GetAttachmentReplication().AttachParent)
+	{
+		RideBoat();
+	}
+	Super::OnRep_AttachmentReplication();
+}
+
 void AIoABuildPiece::ClearGrass()
 {
 	const UIoAPlaceableData* Placeable = Recipe ? Recipe->Placeable.Get() : nullptr;
-	if (!Placeable || GetNetMode() == NM_DedicatedServer || (Placeable->Snap != EIoASnap::Floor && Placeable->Snap != EIoASnap::Free))
+	if (!Placeable || GetNetMode() == NM_DedicatedServer || GetAttachParentActor() || (Placeable->Snap != EIoASnap::Floor && Placeable->Snap != EIoASnap::Free))
 	{
 		return;
 	}

@@ -11,7 +11,8 @@ class UIoAItemData;
  * Hides go in from the player's bag (E, or the button on its screen); each one cures on its own clock, also while
  * nobody is near, and its leather lands in the station's output store, next to the clothes crafted here.
  * A hide whose leather does not fit waits, cured, until there is room. Clocks are server only and saved.
- * Design: Docs/Roupas.md (Curtume e couro).
+ * With other items and words it is any station that turns things into others over time (see AIoAForge).
+ * Design: Docs/Roupas.md (Curtume e couro), Docs/Ferro.md.
  */
 UCLASS()
 class ISLESOFASCENT_API AIoATannery : public AIoACraftingStation
@@ -28,6 +29,42 @@ public:
 	/** Item that comes out (leather), one per hide. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
 	TObjectPtr<UIoAItemData> Leather;
+
+	/** How many RawHide each Leather takes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery", meta = (ClampMin = 1))
+	int32 RawPerBatch = 1;
+
+	/** Also used up by each Leather (the forge's wood), or none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
+	TObjectPtr<UIoAItemData> Fuel;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery", meta = (ClampMin = 0))
+	int32 FuelPerBatch = 0;
+
+	/** Words on the screen: "Curtir 3 peles no Curtume", "Curtindo 1 pele", "o couro fica pronto em 4 min". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
+	FString Verb = TEXT("Curtir");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
+	FString Doing = TEXT("Curtindo");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
+	FString One = TEXT("pele");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
+	FString Many = TEXT("peles");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
+	FString Where = TEXT("no Curtume");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery")
+	FString ReadyIn = TEXT("o couro fica pronto");
+
+	/** "1 pele", "3 peles". */
+	FString Counted(int32 Count) const { return FString::Printf(TEXT("%d %s"), Count, Count == 1 ? *One : *Many); }
+
+	/** How many can be made from this much (not counting the room left). */
+	int32 BatchesFrom(int32 Raw, int32 FuelCount) const;
 
 	/** Seconds one hide takes to cure. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tannery", meta = (ClampMin = 1))

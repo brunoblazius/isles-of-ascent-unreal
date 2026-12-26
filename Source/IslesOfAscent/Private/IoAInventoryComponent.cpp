@@ -48,6 +48,7 @@
 #include "IoADroppedItem.h"
 #include "IoAFishingFloat.h"
 #include "IoABoat.h"
+#include "IoABuiltBoat.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -2369,6 +2370,18 @@ void UIoAInventoryComponent::ReadSave(const FIoAPlayerSave& Saved)
 	OnRep_Progress();
 }
 
+bool UIoAInventoryComponent::IsHelmCloser(const AActor* Than) const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const AIoABoat* Boat = Pawn && Than ? AIoABuiltBoat::Of(Than) : nullptr;
+	if (!Boat || Boat->GetPilot() || !Boat->IsHelmNear(Pawn->GetActorLocation()))
+	{
+		return false;
+	}
+	const FVector Helm = Boat->GetActorTransform().TransformPosition(Boat->PilotSpot);
+	return FVector::Dist2D(Helm, Pawn->GetActorLocation()) < FVector::Dist2D(Than->GetActorLocation(), Pawn->GetActorLocation());
+}
+
 AIoACraftingStation* UIoAInventoryComponent::StationInReach() const
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
@@ -2391,7 +2404,7 @@ AIoACraftingStation* UIoAInventoryComponent::StationInReach() const
 			BestDistance = Distance;
 		}
 	}
-	return Best;
+	return IsHelmCloser(Best) ? nullptr : Best;
 }
 
 void UIoAInventoryComponent::OpenStation(AIoACraftingStation* Station)
@@ -2447,7 +2460,7 @@ AIoAChest* UIoAInventoryComponent::ChestInReach() const
 			BestDistance = Distance;
 		}
 	}
-	return Best;
+	return IsHelmCloser(Best) ? nullptr : Best;
 }
 
 void UIoAInventoryComponent::OpenChest(AIoAChest* Chest)
@@ -2620,7 +2633,7 @@ void UIoAInventoryComponent::Server_FillFromCollector_Implementation(AIoARainCol
 
 bool UIoAInventoryComponent::CanUseTannery(const AIoATannery* Tannery) const
 {
-	return Tannery && Tannery->GetFree() > 0 && CountItem(Tannery->RawHide) > 0;
+	return Tannery && Tannery->GetFree() > 0 && Tannery->BatchesFrom(CountItem(Tannery->RawHide), Tannery->Fuel ? CountItem(Tannery->Fuel) : 0) > 0;
 }
 
 void UIoAInventoryComponent::RequestTannerHides(AIoATannery* Tannery)
@@ -2634,17 +2647,22 @@ void UIoAInventoryComponent::Server_UseTannery_Implementation(AIoATannery* Tanne
 	{
 		return;
 	}
-	const int32 Put = Tannery->AddHides(CountItem(Tannery->RawHide));
+	const int32 Put = Tannery->AddHides(Tannery->BatchesFrom(CountItem(Tannery->RawHide), Tannery->Fuel ? CountItem(Tannery->Fuel) : 0));
 	if (Put > 0)
 	{
-		RemoveItem(Tannery->RawHide, Put);
+		RemoveItem(Tannery->RawHide, Put * Tannery->RawPerBatch);
+		if (Tannery->Fuel && Tannery->FuelPerBatch > 0)
+		{
+			RemoveItem(Tannery->Fuel, Put * Tannery->FuelPerBatch);
+		}
 		const int32 Minutes = FMath::CeilToInt(Tannery->CureSeconds / 60.f);
-		Client_Notice(FText::FromString(FString::Printf(TEXT("%d %s no curtume: o couro fica pronto em %d min"), Put,
-			Put == 1 ? TEXT("pele curtindo") : TEXT("peles curtindo"), Minutes)));
+		Client_Notice(FText::FromString(FString::Printf(TEXT("%s %s %s: %s em %d min"), *Tannery->Counted(Put), *Tannery->Doing.ToLower(), *Tannery->Where, *Tannery->ReadyIn, Minutes)));
 	}
 	else if (CountItem(Tannery->RawHide) > 0)
 	{
-		Client_Notice(FText::FromString(TEXT("O curtume está cheio de peles")));
+		Client_Notice(FText::FromString(*(Tannery->GetFree() > 0 ? FString::Printf(TEXT("Cada %s precisa de %d %s e %d %s"), *Tannery->One, Tannery->RawPerBatch,
+			*Tannery->RawHide->DisplayName.ToString(), Tannery->FuelPerBatch, Tannery->Fuel ? *Tannery->Fuel->DisplayName.ToString() : TEXT(""))
+			: FString::Printf(TEXT("Não cabem mais %s %s"), *Tannery->Many, *Tannery->Where))));
 	}
 }
 
@@ -2775,8 +2793,13 @@ AIoABoat* UIoAInventoryComponent::BoatInReach() const
 	{
 		// Measured to the hull's edge, so a long boat can be boarded from its side or from the deck.
 		const FVector ToBoat = It->GetActorLocation() - Here;
-		const float Distance = FMath::Max(0.f, ToBoat.Size2D() - It->HalfSize.Y);
-		if (It->IsPlayerBuilt() && !It->GetPilot() && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToBoat.GetSafeNormal2D()) > 0.35f))
+		const float Distance = It->DistanceTo(Here);
+		// On a big deck the helm is taken from beside it, not from the bow.
+		if (Distance <= 0.f && !It->IsHelmNear(Here) && !It->NeedsToClimb(Cast<ACharacter>(Pawn)))
+		{
+			continue;
+		}
+		if (It->IsUsable() && (!It->GetPilot() || It->NeedsToClimb(Cast<ACharacter>(Pawn))) && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToBoat.GetSafeNormal2D()) > 0.35f))
 		{
 			Best = *It;
 			BestDistance = Distance;
@@ -2798,6 +2821,12 @@ void UIoAInventoryComponent::Server_Board_Implementation(AIoABoat* Boat)
 	if (!Boat || !Character || (Vitals && Vitals->IsDead()) || PilotedBoat()
 		|| FVector::Dist2D(Boat->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + Boat->HalfSize.X + 200.f)
 	{
+		return;
+	}
+	// From the water or a pier onto a high deck first; the helm is taken from there.
+	if (Boat->NeedsToClimb(Character))
+	{
+		Boat->ClimbAboard(Character);
 		return;
 	}
 	if (!Boat->Board(Character))

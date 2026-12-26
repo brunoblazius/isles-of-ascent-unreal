@@ -102,6 +102,9 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 	/** Direction from the pilot to the sail's corner (component space), and the left fist like Grip and Correction. */
 	FVector ToSail = FVector(0.f, 1.f, 0.f);
 	bool bHoldsSheet = false;
+	/** A steering wheel instead: the left fist goes to LeftHandle. */
+	bool bWheel = false;
+	FVector LeftHandle = FVector::ZeroVector;
 	FVector SheetGrip = FVector(8.f, 0.f, 0.f);
 	FVector SheetFist = FVector::ZeroVector;
 	bool bSheetMeasured = false;
@@ -138,7 +141,14 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 		Handle = Leader->GetComponentTransform().InverseTransformPosition(World);
 
 		bHoldsSheet = false;
-		if (const UStaticMeshComponent* Sail = Helm->Sail.Get())
+		bWheel = Helm->bWheel;
+		if (bWheel)
+		{
+			LeftHandle = Leader->GetComponentTransform().InverseTransformPosition(
+				Board->GetComponentTransform().TransformPosition(Helm->TillerGrip * FVector(1.f, -1.f, 1.f)));
+			bHoldsSheet = true;
+		}
+		else if (const UStaticMeshComponent* Sail = Helm->Sail.Get())
 		{
 			const FVector Clew = Leader->GetComponentTransform().InverseTransformPosition(Sail->GetComponentTransform().TransformPosition(Helm->SailClew));
 			// The arm follows the rope, but not across the body nor far behind the shoulder.
@@ -246,7 +256,7 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 				const FVector Wrist = Before.GetComponentSpaceTransform(HandR).GetLocation();
 				const float Arm = FVector::Dist(Shoulder, Elbow) + FVector::Dist(Elbow, Wrist) + Grip.Size();
 				Drop += FMath::Clamp(FVector::Dist(Shoulder, Handle) - Arm, 0.f, 18.f);
-				if (bHoldsSheet)
+				if (bHoldsSheet && !bWheel)
 				{
 					Drop += SailCrouch - Crouch;
 					LeftFoot.Y += SailStride;
@@ -310,7 +320,7 @@ struct FIoAHelmAnimProxy : public FAnimInstanceProxy
 		const FCompactPoseBoneIndex HandL = Bone(Bones, TEXT("hand_l"));
 		if (bHoldsSheet && !bSeated && UpperL != INDEX_NONE && LowerL != INDEX_NONE && HandL != INDEX_NONE)
 		{
-			SheetAim = Pose.GetComponentSpaceTransform(UpperL).GetLocation() + ToSail * SheetReach - FVector(0.f, 0.f, SheetDrop);
+			SheetAim = bWheel ? LeftHandle : Pose.GetComponentSpaceTransform(UpperL).GetLocation() + ToSail * SheetReach - FVector(0.f, 0.f, SheetDrop);
 			bSheetMeasured = true;
 			// Elbow out and down; twice, like the other hand.
 			for (int32 Pass = 0; Pass < 2; ++Pass)

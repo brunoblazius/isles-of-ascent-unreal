@@ -132,7 +132,7 @@ void UIoABuildMenuWidget::Refresh()
 		EIoABuildKit Kit;
 		const TCHAR* Label;
 	};
-	const FKitTab KitTabs[] = {{EIoABuildKit::Thatch, TEXT("Palha")}, {EIoABuildKit::Wood, TEXT("Madeira")}, {EIoABuildKit::Other, TEXT("Outros")}};
+	const FKitTab KitTabs[] = {{EIoABuildKit::Thatch, TEXT("Palha")}, {EIoABuildKit::Wood, TEXT("Madeira")}, {EIoABuildKit::Boat, TEXT("Barco")}, {EIoABuildKit::Other, TEXT("Outros")}};
 	auto HasPieces = [&Buildable, &Carried, &ToMake](EIoABuildKit Kit)
 	{
 		return Buildable.ContainsByPredicate([Kit](const UIoARecipeData* R) { return R->Placeable->Kit == Kit; })

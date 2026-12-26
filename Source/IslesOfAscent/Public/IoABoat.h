@@ -57,7 +57,16 @@ public:
 	virtual float GetOpenReach() const override { return 170.f; }
 
 	/** This kind of boat's numbers (from its placeable), or null for a boat placed by hand. */
-	const UIoABoatData* GetBoatData() const;
+	virtual const UIoABoatData* GetBoatData() const;
+
+	/** The boat Actor is, or is a built piece of; null for anything else. */
+	static AIoABoat* Under(const AActor* Actor);
+
+	/** Whether it can be boarded and sailed. */
+	virtual bool IsUsable() const { return IsPlayerBuilt(); }
+
+	/** Deck spot (local) where Who climbs aboard. */
+	virtual FVector GetBoardSpot(const ACharacter* Who) const;
 
 	/** What this boat can be improved into on the water (hammer in hand), or null. */
 	UIoARecipeData* GetUpgradeRecipe() const;
@@ -69,6 +78,18 @@ public:
 
 	/** Server: Who takes the paddle (false if someone else already has it). */
 	bool Board(ACharacter* Who);
+
+	/** Distance over the water from Location to the hull's outline (0 = over or on the boat). */
+	float DistanceTo(const FVector& Location) const;
+
+	/** True if Who is off a boat whose deck is too high to jump on (boat data BoardSpot). */
+	bool NeedsToClimb(const ACharacter* Who) const;
+
+	/** True if the helm is within reach of Location, aboard (always on small boats). */
+	virtual bool IsHelmNear(const FVector& Location) const;
+
+	/** Server: puts Who on the deck of such a boat. */
+	void ClimbAboard(ACharacter* Who);
 
 	/** Server: the pilot lets go and stands on the deck. */
 	void Leave();
@@ -174,6 +195,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Boat")
 	TObjectPtr<UStaticMeshComponent> Jib;
 
+	/** Steering wheel (only some boats), turned with the boat on every machine. */
+	UPROPERTY(VisibleAnywhere, Category = "Boat")
+	TObjectPtr<UStaticMeshComponent> Wheel;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -181,18 +206,25 @@ protected:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void OnRecipeApplied() override;
 
-private:
 	/** Copies the boat data and applies the hull scale, deck spots and board (idempotent). */
 	void ApplyBoatData();
+
+	/** Moves the boat at once, without gliding there (its middle changed). */
+	void Recentre(const FVector2D& Position, float Yaw);
+
+	/** Ties the pilot to the boat (or frees them) on this machine. */
+	void SeatPilot(ACharacter* Who, bool bSeat);
+
+	float HeadwindSpeed = 0.f;
+	float WindBoost = 0.f;
+
+private:
 
 	UFUNCTION()
 	void OnRep_Pilot(ACharacter* OldPilot);
 
 	UFUNCTION()
 	void OnRep_Net();
-
-	/** Ties the pilot to the boat (or frees them) on this machine. */
-	void SeatPilot(ACharacter* Who, bool bSeat);
 
 	/** The pilot's machine: paddles with the pilot's movement keys. */
 	void Steer(float DeltaSeconds);
@@ -245,13 +277,11 @@ private:
 	/** Lays the rope between the sail's corner, the pilot's left hand and their waist. */
 	void UpdateSheet();
 
-	float HeadwindSpeed = 0.f;
 	/** Which way the sail bellies, -1 to 1 (0 while it changes sides). */
 	float SailSide = 1.f;
 
 	float SailYaw = 0.f;
 	float SailSwing = 50.f;
-	float WindBoost = 0.f;
 	float SailTime = 0.f;
 
 	/** Every machine: keeps the pilot's hidden mesh in the helm pose (clothing changes set it back). */

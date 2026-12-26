@@ -11,7 +11,7 @@ Modelagem: no Blender (`blender/Itens/`), com a geração por IA integrada; expo
 | 2 | Jangada aprimorada | 1 Primitiva | 12 | 500 | 40 | convés + baú + cobertura | Em jogo (melhoria na água, ver `Jangada_Estaleiro.md`) |
 | 3 | Canoa | 2 Madeira | 6 | 600 | 30 | 2 bancos, piloto sentado | Em jogo (17/12/2026) |
 | 4 | Veleiro pequeno | 3 Pedra | 20 | 700 (depende do vento) | 60 | convés | Pronto (25/12/2026) |
-| 5 | Veleiro grande | 4 Tijolo e metal | 40 | 800 (vento) | 120 | convés + porão | A fazer |
+| 5 | Barco montado (peças) | 4 Tijolo e metal | barris e caixotes | ~800 | 120 | o que você montar | Feito (era III, precisa de pregos: `Docs/Ferro.md`) |
 | 6 | Barco a motor | 5 Industrial | 30 | 1100 | 80 | convés | A fazer |
 | 7 | Traineira a motor | 5 Industrial | 80 | 1000 | 150 | **cabine de comando e porão acessíveis** | A fazer |
 | 8 | Hidrofólio | 6 Futurista | 40 | 1800 | 100 | cabine + carga fechada | A fazer |
@@ -53,5 +53,38 @@ O primeiro modelo (`Veleiro_Pequeno.blend`) saiu do jogo; os scripts `veleiro_ve
 1. ~~Rede da jangada (teste com 2 jogadores).~~ Feito em 15/12/2026.
 2. ~~Classe base de barco com dados por barco.~~ Feito em 16/12/2026 (`UIoABoatData`).
 3. ~~Baú de bordo~~ (16/12/2026); falta vento (veleiros), dano e afundamento.
-4. Barcos novos, um por vez, na ordem da tabela. ~~Canoa~~ (17/12/2026). ~~Veleiro pequeno~~ (25/12/2026). Próximo: veleiro grande.
+4. Barcos novos, um por vez, na ordem da tabela. ~~Canoa~~ (17/12/2026). ~~Veleiro pequeno~~ (25/12/2026). ~~Barco montado em peças~~ (26/12/2026, no lugar do veleiro grande). Próximo: barco a motor.
 5. Dano no casco (decidido em 17/12/2026, ainda não feito): só em **tempestade com ondas gigantes, furacão** ou ao **bater em pedra**. Chuva e vento comuns não danificam.
+
+## Veleiro grande
+- Casco do Meshy a partir das imagens em `SourceArt/Items/Reference/Veleiro_Grande`; velas, timão, leme e flâmula por script
+  (`veleiro_grande.py`, `veleiro_grande_texturas.py`, `veleiro_grande_exporta.py`).
+- Convés alto: da água ou do píer, **E** sobe a bordo primeiro; o timão só se pega de perto (2,2 m).
+- Medido no jogo: 310 contra o vento, 850 de lado (vento médio), 790 a favor.
+- Conhecido: dois jogadores espremidos na escada do tombadilho podem empurrar um para cima da borda.
+
+**Lampiões do veleiro grande:** 70 cm de altura, com vidro aceso (`M_Lampiao_Luz`, parâmetros Cor e Brilho). Feitos em
+`blender/scripts/veleiro_grande_lampioes.py`, porque os que vieram no casco tinham 1 m. O vidro brilha, mas não ilumina o convés.
+
+## Barco montado (26/12/2026)
+
+Substitui o veleiro grande da águia: o jogador monta o barco com peças, em qualquer formato. O veleiro da águia saiu da
+árvore; os arquivos e os dados continuam no projeto, então um barco desses num save antigo continua funcionando.
+
+**Montagem** (martelo, aba Barco): a primeira Base vai na água e cria o barco; as outras encaixam ao lado (3 x 3 m, até 30).
+Costados, cantos, proas e popas fecham as bordas (proa e popa para 1, 2 ou 3 bases). Mastros ficam no meio de uma base. As
+peças da casa de madeira, bancadas e baús também vão a bordo. Desmontar devolve a peça; uma base com algo em cima, ou que
+partiria o barco em dois, não sai.
+
+**Navegação:** igual para todos (`DA_Boat_Montado`), só visual. A frente é para onde o timão olha; um timão por barco.
+
+| Exemplo | Tábua | Prego | Madeira | Corda | Tecido | Barra |
+|---|---|---|---|---|---|---|
+| Mínimo: 2 bases, timão, vela quadrada | 16 | 14 | 12 | 8 | 8 | 1 |
+| Pequeno completo (16 peças) | 58 | 44 | 22 | 15 | 14 | 6 |
+
+As 23 tecnologias somam 36 de conhecimento; o mínimo (Base, Timão, Mastro, Vela Quadrada) custa 9.
+
+**Código:** `AIoABuiltBoat` (o casco invisível que flutua e a grade do convés), `AIoABoatMast` (velas), regras de encaixe em
+`FindSpot`. **Modelos:** `blender/scripts/barco_modular.py`, `barco_modular_previa.py`, `barco_modular_exporta.py`.
+**Limitações:** os lampiões não iluminam o convés; a âncora é enfeite.

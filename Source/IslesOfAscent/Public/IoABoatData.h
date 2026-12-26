@@ -133,6 +133,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	FVector TillerGrip = FVector::ZeroVector;
 
+	/** Steering wheel (its pivot on the hub, turning round X), held with both hands instead of the tiller (none: no wheel). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wheel")
+	TObjectPtr<UStaticMesh> WheelMesh = nullptr;
+
+	/** Where its hub sits (hull units). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wheel")
+	FVector WheelSpot = FVector::ZeroVector;
+
+	/** Where the right hand holds it, from the hub; the left hand holds the mirrored place. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wheel")
+	FVector WheelGrip = FVector(0.f, 40.f, 15.f);
+
+	/** How far it is turned at a full turn (deg): the hands go with it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wheel", meta = (ClampMin = 0, ClampMax = 60))
+	float WheelSwing = 40.f;
+
+	/**
+	 * Deck spot where whoever comes from the water or a pier climbs aboard (hull units), for a hull too high to jump on.
+	 * Zero: boarding goes straight to the helm.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	FVector BoardSpot = FVector::ZeroVector;
+
 	/** How far the handle swings to the side at a full turn (deg). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	float RudderSwing = 25.f;

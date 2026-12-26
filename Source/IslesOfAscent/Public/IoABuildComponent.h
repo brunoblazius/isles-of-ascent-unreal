@@ -6,6 +6,7 @@
 
 class AController;
 class AIoABuildPiece;
+class AIoABuiltBoat;
 class AIoADoor;
 class APawn;
 class UEnhancedInputComponent;
@@ -120,8 +121,23 @@ private:
 	/** Camera trace; false if it hits nothing in range. */
 	bool TraceView(FHitResult& Hit) const;
 
-	/** Where the selected piece would go, snapped; sets BlockReason when it cannot go there. */
-	bool ComputePlacement(const UIoARecipeData* Recipe, float InYaw, FTransform& Out, FText& Reason) const;
+	/**
+	 * Where the selected piece would go in the world, snapped; sets Reason when it cannot go there.
+	 * OutBoat: the built boat it would be fixed to (null on land, or when a hull square starts a new boat).
+	 */
+	bool ComputePlacement(const UIoARecipeData* Recipe, float InYaw, FTransform& Out, AIoABuiltBoat*& OutBoat, FText& Reason) const;
+
+	/** ComputePlacement for the parts of a boat's hull and rig. */
+	bool ComputeBoatPlacement(const UIoARecipeData* Recipe, float InYaw, const FHitResult& Hit, bool bHit, FTransform& Out, AIoABuiltBoat*& OutBoat, FText& Reason) const;
+
+	/** Too far, taken, or not enough materials: the checks every piece goes through. */
+	bool CheckPlacement(const UIoARecipeData* Recipe, const FTransform& Transform, FText& Reason) const;
+
+	/** Where the view crosses the sea, unless land or a piece above the water is in the way. */
+	bool SeaInView(const FHitResult& Hit, FVector& OutAt) const;
+
+	/** How deep the sea is at Location, up to 3000. */
+	float SeaDepth(const FVector& Location) const;
 
 	/** Top of the highest floor piece (or the ground) under Location. */
 	bool SurfaceBelow(const FVector& Location, float& OutZ) const;
@@ -135,7 +151,7 @@ private:
 	void HideGhost();
 
 	UFUNCTION(Server, Reliable)
-	void Server_Place(UIoARecipeData* Recipe, FTransform Transform);
+	void Server_Place(UIoARecipeData* Recipe, FTransform Transform, AIoABuiltBoat* Boat);
 
 	UFUNCTION(Server, Reliable)
 	void Server_Demolish(AIoABuildPiece* Piece);

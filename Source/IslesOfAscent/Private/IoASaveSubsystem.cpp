@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "IoABuildPiece.h"
+#include "IoABuiltBoat.h"
 #include "IoAChest.h"
 #include "IoADroppedItem.h"
 #include "IoAHarvestManager.h"
@@ -45,6 +46,11 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Loaded = Cast<UIoASaveGame>(IoASaveFiles::Load(SlotName()));
 	if (Loaded)
 	{
+		TArray<AIoABuiltBoat*> Boats;
+		for (const FTransform& Deck : Loaded->BuiltBoats)
+		{
+			Boats.Add(AIoABuiltBoat::Start(&InWorld, Deck));
+		}
 		// Rebuild what players built; plain pieces take their mesh from the recipe in Setup.
 		for (const FIoASavedPiece& Saved : Loaded->Pieces)
 		{
@@ -59,6 +65,10 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (AIoABuildPiece* Piece = InWorld.SpawnActor<AIoABuildPiece>(Class, Saved.Transform, Params))
 			{
+				if (Boats.IsValidIndex(Saved.Boat) && Boats[Saved.Boat])
+				{
+					Boats[Saved.Boat]->Take(Piece, Saved.Transform);
+				}
 				Piece->Setup(Recipe);
 				if (AIoAChest* Chest = Cast<AIoAChest>(Piece))
 				{
@@ -93,6 +103,13 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 				{
 					Tannery->SetTimers(Saved.Timers);
 				}
+			}
+		}
+		for (AIoABuiltBoat* Boat : Boats)
+		{
+			if (Boat)
+			{
+				Boat->RebuildLayout();
 			}
 		}
 		for (const FIoASavedDrop& Drop : Loaded->Drops)
@@ -177,11 +194,22 @@ void UIoASaveSubsystem::SaveNow()
 		}
 	}
 
+	TArray<const AIoABuiltBoat*> Boats;
 	for (TActorIterator<AIoABuildPiece> It(World); It; ++It)
 	{
 		if (It->IsPlayerBuilt())
 		{
 			FIoASavedPiece& Saved = Save->Pieces.Add_GetRef({FSoftObjectPath(It->GetRecipe()), It->GetActorTransform()});
+			if (const AIoABuiltBoat* Boat = AIoABuiltBoat::Of(*It))
+			{
+				Saved.Boat = Boats.Find(Boat);
+				if (Saved.Boat == INDEX_NONE)
+				{
+					Saved.Boat = Boats.Add(Boat);
+					Save->BuiltBoats.Add(Boat->GetDeckTransform());
+				}
+				Saved.Transform = It->GetRootComponent()->GetRelativeTransform();
+			}
 			if (const AIoAChest* Chest = Cast<AIoAChest>(*It))
 			{
 				for (const FIoAItemStack& Stack : Chest->GetItems())

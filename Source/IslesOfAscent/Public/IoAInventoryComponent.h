@@ -401,6 +401,9 @@ public:
 	/** A free raft or boat the player is next to and facing (E takes the paddle). */
 	class AIoABoat* BoatInReach() const;
 
+	/** On a built boat, the helm wins E over a chest or station that is farther away. */
+	bool IsHelmCloser(const AActor* Than) const;
+
 	/** With the hammer in hand, the recipe that improves Boat on the water (E), or null. */
 	class UIoARecipeData* BoatUpgradeFor(const class AIoABoat* Boat) const;
 

@@ -30,6 +30,9 @@ public:
 	bool bTiller = false;
 	FVector TillerGrip = FVector::ZeroVector;
 
+	/** The board is a steering wheel: the left hand holds it too, at TillerGrip mirrored across the hub. */
+	bool bWheel = false;
+
 	/** The left hand holds the rope tied to this sail's corner (none: the hand hangs free). */
 	TWeakObjectPtr<UStaticMeshComponent> Sail;
 	FVector SailClew = FVector::ZeroVector;

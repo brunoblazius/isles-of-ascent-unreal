@@ -42,7 +42,21 @@ enum class EIoASnap : uint8
 	/** Exactly over the piece being aimed at, which must be an OverlayOn piece (handrails on corner stairs). */
 	Overlay,
 	/** On the sea surface where the view meets it, in water deep enough to float (rafts, boats). */
-	Water
+	Water,
+	/** A square of a built boat's hull: beside the others, or on open water to start a new boat. */
+	BoatBase,
+	/** Along the open edge of a hull square (sides); its Span is how many squares long. Runs out along local +X. */
+	BoatEdge,
+	/** The same, closing the corners at both ends too (bows and sterns). */
+	BoatEnd,
+	/** On an open corner of the hull, between two sides. */
+	BoatCorner,
+	/** In the middle of a hull square, on the deck (masts). */
+	BoatMast,
+	/** Anywhere on a built boat's deck, one per boat; the bow is where it looks (steering wheel). */
+	BoatHelm,
+	/** Over a side with an entrance, or an open edge (boarding ladder). */
+	BoatLadder
 };
 
 /** Which tab of the hammer menu a piece is listed under. */
@@ -51,7 +65,8 @@ enum class EIoABuildKit : uint8
 {
 	Other UMETA(DisplayName = "Outros"),
 	Thatch UMETA(DisplayName = "Palha"),
-	Wood UMETA(DisplayName = "Madeira")
+	Wood UMETA(DisplayName = "Madeira"),
+	Boat UMETA(DisplayName = "Barco")
 };
 
 /** What a construction recipe puts in the world and how it snaps. */
@@ -100,7 +115,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	bool bBuildFromCrafting = false;
 
-	/** Overlay pieces: the piece they go on. */
+	/** Overlay pieces: the piece they go on (none: any mast of a built boat). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (EditCondition = "Snap == EIoASnap::Overlay"))
 	TObjectPtr<UIoAPlaceableData> OverlayOn = nullptr;
 
@@ -108,7 +123,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable", meta = (ClampMin = 0, ClampMax = 1))
 	float RefundFraction = 0.5f;
 
-	/** Boats (PieceClass AIoABoat): speed, size and deck spots of this kind of boat. */
+	/** Boat sides: there is a way through for the ladder. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	bool bBoatEntrance = false;
+
+	/** Masts (PieceClass AIoABoatMast): the cloth that turns round the mast, pivot on its axis at the deck. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMesh> SailMesh = nullptr;
+
+	/** That sail hangs on a boom behind the mast instead of a yard across it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	bool bBoomSail = false;
+
+	/** Cloth strip at the masthead (Height), streaming along +X. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMesh> PennantMesh = nullptr;
+
+	/** Boats (PieceClass AIoABoat, or the squares of a built boat): speed, size and deck spots of this kind of boat. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Placeable")
 	TObjectPtr<UIoABoatData> Boat = nullptr;
 };

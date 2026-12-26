@@ -27,6 +27,11 @@ public:
 	/** False for pieces placed by hand in the editor (they are not saved or demolished). */
 	bool IsPlayerBuilt() const { return Recipe != nullptr; }
 
+	/** Makes it able to move with a built boat (on every machine). */
+	void RideBoat();
+
+	virtual void OnRep_AttachmentReplication() override;
+
 protected:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
