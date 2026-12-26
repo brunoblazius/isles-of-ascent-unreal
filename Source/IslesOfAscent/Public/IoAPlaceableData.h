@@ -56,7 +56,9 @@ enum class EIoASnap : uint8
 	/** Anywhere on a built boat's deck, one per boat; the bow is where it looks (steering wheel). */
 	BoatHelm,
 	/** Over a side with an entrance, or an open edge (boarding ladder). */
-	BoatLadder
+	BoatLadder,
+	/** On the deck against the nearest open edge or side, facing the sea (anchor windlass). */
+	BoatAnchor
 };
 
 /** Which tab of the hammer menu a piece is listed under. */
@@ -126,6 +128,14 @@ public:
 	/** Boat sides: there is a way through for the ladder. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	bool bBoatEntrance = false;
+
+	/** Pieces with a part that moves (anchor): what stands there once built, instead of Mesh (the whole thing, for the preview). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMesh> BuiltMesh = nullptr;
+
+	/** And the part that moves (the anchor itself), pivot where its rope is tied. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
+	TObjectPtr<UStaticMesh> MovingMesh = nullptr;
 
 	/** Masts (PieceClass AIoABoatMast): the cloth that turns round the mast, pivot on its axis at the deck. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")

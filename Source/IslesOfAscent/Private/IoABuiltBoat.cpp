@@ -1,6 +1,7 @@
 #include "IoABuiltBoat.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -8,8 +9,13 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "IoABoatData.h"
+#include "IoADayCycle.h"
 #include "IoAPlaceableData.h"
 #include "IoARecipeData.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -208,6 +214,16 @@ void AIoABuiltBoat::RebuildLayout()
 	}
 }
 
+void AIoABuiltBoat::BeginPlay()
+{
+	Super::BeginPlay();
+	// A loaded boat gets its pieces before this, and the base class has just put the plain boat's helm spot back.
+	if (!GetPieces().IsEmpty())
+	{
+		RebuildLayout();
+	}
+}
+
 void AIoABuiltBoat::Tick(float DeltaSeconds)
 {
 	LayoutTimer -= DeltaSeconds;
@@ -218,6 +234,7 @@ void AIoABuiltBoat::Tick(float DeltaSeconds)
 		{
 			RebuildLayout();
 		}
+		RefreshAnchored();
 		// Whoever stands on a piece must move after this actor has moved it, or they shake.
 		for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
 		{
@@ -238,6 +255,15 @@ void AIoABuiltBoat::Tick(float DeltaSeconds)
 		return;
 	}
 	Super::Tick(DeltaSeconds);
+}
+
+void AIoABuiltBoat::RefreshAnchored()
+{
+	bAnchored = GetPieces().ContainsByPredicate([](const AIoABuildPiece* Piece)
+	{
+		const AIoABoatAnchor* Anchor = Cast<AIoABoatAnchor>(Piece);
+		return Anchor && Anchor->IsDown();
+	});
 }
 
 bool AIoABuiltBoat::IsHelmNear(const FVector& Location) const
@@ -483,6 +509,35 @@ bool AIoABuiltBoat::FindSpot(const UIoAPlaceableData* Placeable, const FVector& 
 		}
 		return Masts.ContainsByPredicate([&](const FVector& M) { return CellAt(M) == Cell; }) ? Refuse(TEXT("Espaço ocupado")) : true;
 	}
+	case EIoASnap::BoatAnchor:
+	{
+		// Slides along the outer edge nearest the cursor, always facing the sea.
+		const UIoABoatData* Data = GetBoatData();
+		float BestDistance = G * 0.75f;
+		bool bFound = false;
+		for (const FIntPoint& Cell : Bases)
+		{
+			for (const FIntPoint& Side : Sides)
+			{
+				const FVector Edge = EdgeOf(Cell, Side);
+				const UIoAPlaceableData* On = ClosedAt(Edge);
+				if (Bases.Contains(Cell + Side) || (On && On->Snap == EIoASnap::BoatEnd))
+				{
+					continue;  // over the deck, or over a bow or stern
+				}
+				const FVector Along(-Side.Y, Side.X, 0.f);
+				const FVector At = Edge + Along * FMath::Clamp(FVector::DotProduct(Flat - Edge, Along), -G * 0.32f, G * 0.32f);
+				if (const float Distance = FVector::Dist2D(At, Flat); Distance < BestDistance)
+				{
+					bFound = true;
+					BestDistance = Distance;
+					const FVector Outward(Side.X, Side.Y, 0.f);
+					Out = FTransform(FRotator(0.f, Outward.Rotation().Yaw + Placeable->YawOffset, 0.f), At + Outward * 5.f + FVector(0.f, 0.f, Data ? Data->BoardSpot.Z : 200.f));
+				}
+			}
+		}
+		return bFound ? true : Refuse(TEXT("A âncora vai na lateral do barco: mire perto de um costado"));
+	}
 	case EIoASnap::BoatHelm:
 		Out = FTransform(FRotator(0.f, Turned + Placeable->YawOffset, 0.f), Aim);
 		return bHelm ? Refuse(TEXT("O barco já tem um timão")) : true;
@@ -637,5 +692,184 @@ void AIoABoatMast::Tick(float DeltaSeconds)
 	if (bMirrored)
 	{
 		Cloth->MarkRenderStateDirty();  // as in AIoABoat::UpdateBoom: the cached draw commands keep the old winding
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+AIoABoatAnchor::AIoABoatAnchor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Anchor = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Anchor"));
+	Rope = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rope"));
+	for (UStaticMeshComponent* Part : {Anchor.Get(), Rope.Get()})
+	{
+		Part->SetupAttachment(Mesh);
+		Part->SetMobility(EComponentMobility::Movable);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCanEverAffectNavigation(false);
+	}
+	Rope->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (Cylinder.Succeeded())
+	{
+		Rope->SetStaticMesh(Cylinder.Object);
+	}
+}
+
+void AIoABoatAnchor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AIoABoatAnchor, bDown);
+}
+
+void AIoABoatAnchor::BeginPlay()
+{
+	Super::BeginPlay();
+	// A player who joins finds an anchor that is already down, down.
+	Out = bDown ? RopeLength : 0.f;
+	ShowRope();
+}
+
+void AIoABoatAnchor::OnRecipeApplied()
+{
+	const UIoAPlaceableData* Data = DataOf(this);
+	if (!Data || !Data->BuiltMesh)
+	{
+		return;
+	}
+	Mesh->SetStaticMesh(Data->BuiltMesh);
+	Anchor->SetStaticMesh(Data->MovingMesh);
+	for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+	{
+		if (UMaterialInterface* Material = Mesh->GetMaterial(Index); Material && Material->GetName().Contains(TEXT("Corda")))
+		{
+			Rope->SetMaterial(0, Material);
+		}
+	}
+	ShowRope();
+}
+
+bool AIoABoatAnchor::IsClear() const
+{
+	const AIoABuiltBoat* Boat = AIoABuiltBoat::Of(this);
+	if (!Boat)
+	{
+		return false;
+	}
+	// Straight down from where it hangs, as wide as the anchor: nothing of the boat may be in the way (bows and sterns too).
+	const FTransform At = GetActorTransform();
+	for (const AIoABuildPiece* Piece : Boat->GetPieces())
+	{
+		for (const float Side : {-38.f, 0.f, 38.f})
+		{
+			FHitResult Hit;
+			const FVector From = At.TransformPosition(HangSpot + FVector(0.f, Side, 0.f));
+			const FVector To = At.TransformPosition(HangSpot + FVector(0.f, Side, -350.f));
+			if (Piece && Piece != this && Piece->Mesh->LineTraceComponent(Hit, From, To, FCollisionQueryParams()))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void AIoABoatAnchor::SetDown(bool bInDown, bool bInstant)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	bDown = bInDown;
+	if (bInstant)
+	{
+		Out = bDown ? RopeLength : 0.f;
+		ShowRope();
+	}
+	if (AIoABuiltBoat* Boat = AIoABuiltBoat::Of(this))
+	{
+		Boat->RefreshAnchored();
+	}
+	ForceNetUpdate();
+}
+
+void AIoABoatAnchor::ShowRope()
+{
+	Anchor->SetRelativeLocation(HangSpot - FVector(0.f, 0.f, Out));
+	Rope->SetVisibility(Out > 1.f);
+	// The engine's cylinder is 1 m tall and 1 m wide, pivot in the middle.
+	Rope->SetRelativeLocation(HangSpot - FVector(0.f, 0.f, Out * 0.5f));
+	Rope->SetRelativeScale3D(FVector(0.044f, 0.044f, FMath::Max(Out, 1.f) / 100.f));
+}
+
+void AIoABoatAnchor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Target = bDown ? RopeLength : 0.f;
+	if (Out != Target && GetNetMode() != NM_DedicatedServer)
+	{
+		Out = FMath::FInterpConstantTo(Out, Target, DeltaSeconds, RopeSpeed);
+		ShowRope();
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+AIoABoatLantern::AIoABoatLantern()
+{
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(Mesh);
+	Light->SetRelativeLocation(FVector(0.f, 0.f, 188.f));
+	Light->SetLightColor(FLinearColor(1.f, 0.56f, 0.22f));
+	Light->SetAttenuationRadius(1400.f);
+	Light->SetCastShadows(false);  // its own frame would throw bars over the deck, and a boat can carry many
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetIntensity(0.f);
+	Light->SetVisibility(false);
+	Light->MaxDrawDistance = 12000.f;
+	Light->MaxDistanceFadeRange = 2000.f;
+}
+
+void AIoABoatLantern::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		GetWorldTimerManager().SetTimer(LightTimer, this, &AIoABoatLantern::UpdateLight, 0.1f, true);
+	}
+}
+
+void AIoABoatLantern::OnRecipeApplied()
+{
+	Glass = nullptr;
+	for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+	{
+		const UMaterialInterface* Material = Mesh->GetMaterial(Index);
+		if (Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Brilho")), GlassGlow))
+		{
+			Glass = Mesh->CreateDynamicMaterialInstance(Index);
+			break;
+		}
+	}
+	Lit = -1.f;
+}
+
+void AIoABoatLantern::UpdateLight()
+{
+	const AIoADayCycle* Day = AIoADayCycle::Get(this);
+	const float Wanted = !Day || Day->GetNightAmount() >= LitFrom ? 1.f : 0.f;
+	if (Lit == Wanted && Wanted == 0.f)
+	{
+		return;  // out, and already shown so
+	}
+	Lit = Lit < 0.f ? Wanted : FMath::FInterpConstantTo(Lit, Wanted, 0.1f, 0.6f);
+	const float Time = GetWorld()->GetTimeSeconds() + GetUniqueID() % 100;  // each flickers on its own
+	const float Flicker = 1.f + 0.07f * (0.6f * FMath::Sin(Time * 5.1f) + 0.4f * FMath::Sin(Time * 9.7f + 1.3f));
+	Light->SetVisibility(Lit > 0.f);
+	Light->SetIntensity(Intensity * Lit * Flicker);
+	if (Glass)
+	{
+		Glass->SetScalarParameterValue(TEXT("Brilho"), GlassGlow * FMath::Max(0.04f, Lit * Flicker));
 	}
 }

@@ -23,6 +23,9 @@
 
 namespace
 {
+	/** How many times faster than it speeds up a boat stops with its anchor down. */
+	constexpr float AnchorBrake = 3.f;
+
 	/** The ocean of this world (the first one found), remembered per world. */
 	const UWaterBodyComponent* FindOcean(const UWorld* World)
 	{
@@ -497,11 +500,12 @@ void AIoABoat::Steer(float DeltaSeconds)
 	// The character Blueprint adds movement along the camera: turn it back into the keys (W/S paddle, A/D turn).
 	const FVector Input = Pilot->ConsumeMovementInputVector();
 	const FVector Keys = FRotator(0.f, Pilot->GetControlRotation().Yaw, 0.f).UnrotateVector(Input);
-	const float Throttle = FMath::Clamp(Keys.X, -1.f, 1.f);
-	const float Turn = FMath::Clamp(Keys.Y, -1.f, 1.f);
+	const bool bHeld = IsAnchored();
+	const float Throttle = bHeld ? 0.f : FMath::Clamp(Keys.X, -1.f, 1.f);
+	const float Turn = bHeld ? 0.f : FMath::Clamp(Keys.Y, -1.f, 1.f);
 
 	const float Target = Throttle >= 0.f ? Throttle * GetWindSpeed() : Throttle * MaxSpeed * 0.4f;
-	const float Rate = FMath::Abs(Target) < FMath::Abs(Local.Speed) ? Acceleration * 1.5f : Acceleration;
+	const float Rate = bHeld ? Acceleration * AnchorBrake : FMath::Abs(Target) < FMath::Abs(Local.Speed) ? Acceleration * 1.5f : Acceleration;
 	Local.Speed = FMath::FInterpConstantTo(Local.Speed, Target, DeltaSeconds, Rate);
 	// Paddling turns it even when it is still, a bit faster once it moves.
 	const float Grip = FMath::Lerp(0.5f, 1.f, FMath::Clamp(FMath::Abs(Local.Speed) / (MaxSpeed * 0.5f), 0.f, 1.f));
@@ -563,7 +567,7 @@ void AIoABoat::Tick(float DeltaSeconds)
 	else if (HasAuthority() && !Pilot)
 	{
 		// Nobody paddling: it glides to a stop.
-		Local.Speed = FMath::FInterpConstantTo(Local.Speed, 0.f, DeltaSeconds, Acceleration);
+		Local.Speed = FMath::FInterpConstantTo(Local.Speed, 0.f, DeltaSeconds, IsAnchored() ? Acceleration * AnchorBrake : Acceleration);
 		Local.TurnRate = FMath::FInterpConstantTo(Local.TurnRate, 0.f, DeltaSeconds, TurnSpeed * 2.f);
 		Advance(DeltaSeconds);
 		Net = Local;

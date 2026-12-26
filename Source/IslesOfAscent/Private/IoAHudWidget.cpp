@@ -16,6 +16,7 @@
 #include "IoADoor.h"
 #include "IoABed.h"
 #include "IoABoat.h"
+#include "IoABuiltBoat.h"
 #include "IoAAnimal.h"
 #include "IoAChest.h"
 #include "IoAVitalsComponent.h"
@@ -376,7 +377,8 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (const AIoABoat* Piloted = Inv && !bPanelOpen ? Inv->PilotedBoat() : nullptr)
 	{
 		PromptKey->SetText(FText::FromString(TEXT("E")));
-		PromptText->SetText(FText::Format(FText::FromString(Piloted->IsSailboat() ? TEXT("Sair {0} {1}   (W: velejar, S: ré, A/D: leme)")
+		PromptText->SetText(FText::Format(FText::FromString(Piloted->IsAnchored() ? TEXT("Sair {0} {1}   (âncora solta: recolha para navegar)")
+			: Piloted->IsSailboat() ? TEXT("Sair {0} {1}   (W: velejar, S: ré, A/D: leme)")
 			: TEXT("Sair {0} {1}   (W/S: remar, A/D: virar)")), FText::FromString(Piloted->HasMasculineName() ? TEXT("do") : TEXT("da")), Piloted->GetDisplayName()));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -416,6 +418,15 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		PromptKey->SetText(FText::FromString(TEXT("E")));
 		PromptText->SetText(FText::Format(FText::FromString(TEXT("Pegar {0}")), Name));
 		PromptText->SetColorAndOpacity(FSlateColor(IoAUI::Text));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoABoatAnchor* Anchor = Inv && !bPanelOpen ? Inv->AnchorInReach() : nullptr)
+	{
+		PromptKey->SetText(FText::FromString(TEXT("E")));
+		PromptText->SetText(FText::FromString(Anchor->IsDown() ? TEXT("Recolher a âncora") : TEXT("Soltar a âncora")));
+		PromptText->SetColorAndOpacity(FSlateColor(Anchor->IsDown() || Anchor->IsClear() ? IoAUI::Text : IoAUI::TextDim));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
 	}

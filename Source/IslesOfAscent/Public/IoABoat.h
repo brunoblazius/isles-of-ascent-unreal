@@ -88,6 +88,9 @@ public:
 	/** True if the helm is within reach of Location, aboard (always on small boats). */
 	virtual bool IsHelmNear(const FVector& Location) const;
 
+	/** Held by an anchor: it brakes to a stop and does not answer the helm. */
+	virtual bool IsAnchored() const { return false; }
+
 	/** Server: puts Who on the deck of such a boat. */
 	void ClimbAboard(ACharacter* Who);
 

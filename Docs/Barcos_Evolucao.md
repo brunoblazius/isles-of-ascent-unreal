@@ -87,4 +87,11 @@ As 23 tecnologias somam 36 de conhecimento; o mínimo (Base, Timão, Mastro, Vel
 
 **Código:** `AIoABuiltBoat` (o casco invisível que flutua e a grade do convés), `AIoABoatMast` (velas), regras de encaixe em
 `FindSpot`. **Modelos:** `blender/scripts/barco_modular.py`, `barco_modular_previa.py`, `barco_modular_exporta.py`.
-**Limitações:** os lampiões não iluminam o convés; a âncora é enfeite.
+**Lampião** (`AIoABoatLantern`): acende sozinho ao anoitecer e apaga de manhã, sem combustível; cada um clareia uns 4 m em
+volta. Sem sombras, por desempenho. Ajustes: `Intensity`, `LitFrom`. Funciona também em terra.
+
+**Âncora** (`AIoABoatAnchor`): **E** perto do sarilho solta ou recolhe. Solta, o barco freia e não obedece ao timão; o estado é
+salvo (`Amount` da peça). O sarilho encaixa sozinho na lateral mais próxima, virado para o mar (`BoatAnchor`); proa e popa não
+servem. Se algo do barco estiver embaixo dela, ela não desce e avisa. Modelos: `blender/scripts/barco_ancora.py`.
+
+**Corrigido (26/12/2026):** depois de recarregar o mundo, o posto do piloto voltava ao padrão e o timão deixava de responder.

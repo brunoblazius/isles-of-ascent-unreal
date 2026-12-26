@@ -86,6 +86,10 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 				{
 					Collector->SetWater(Saved.Amount);
 				}
+				if (AIoABoatAnchor* Anchor = Cast<AIoABoatAnchor>(Piece); Anchor && Saved.Amount > 0)
+				{
+					Anchor->SetDown(true, true);
+				}
 				// A station's output store reuses the chest fields (older saves simply have none).
 				if (AIoACraftingStation* Station = Cast<AIoACraftingStation>(Piece); Station && Station->Storage)
 				{
@@ -220,6 +224,10 @@ void UIoASaveSubsystem::SaveNow()
 			if (const AIoARainCollector* Collector = Cast<AIoARainCollector>(*It))
 			{
 				Saved.Amount = Collector->GetWater();
+			}
+			if (const AIoABoatAnchor* Anchor = Cast<AIoABoatAnchor>(*It))
+			{
+				Saved.Amount = Anchor->IsDown() ? 1 : 0;
 			}
 			if (const AIoACraftingStation* Station = Cast<AIoACraftingStation>(*It); Station && Station->Storage)
 			{

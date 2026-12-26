@@ -95,7 +95,7 @@ struct FIoASavedPiece
 	UPROPERTY()
 	TArray<FIoASavedStack> Items;
 
-	/** Stored amount of a piece that keeps one (water in a rain collector). */
+	/** Stored amount of a piece that keeps one (water in a rain collector; 1 = an anchor that is down). */
 	UPROPERTY()
 	int32 Amount = 0;
 

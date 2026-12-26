@@ -631,6 +631,11 @@ void UIoAInventoryComponent::OnInteractPressed()
 			Server_PickUpDrop(Drop);
 			return;
 		}
+		if (AIoABoatAnchor* Anchor = AnchorInReach())
+		{
+			Server_UseAnchor(Anchor);
+			return;
+		}
 		if (AIoACraftingStation* Station = StationInReach())
 		{
 			OpenStation(Station);
@@ -2570,6 +2575,56 @@ AIoARainCollector* UIoAInventoryComponent::CollectorInReach() const
 		}
 	}
 	return Best;
+}
+
+AIoABoatAnchor* UIoAInventoryComponent::AnchorInReach() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn || PilotedBoat())
+	{
+		return nullptr;
+	}
+	const FVector Here = Pawn->GetActorLocation();
+	const FVector Facing = Pawn->GetControlRotation().Vector().GetSafeNormal2D();
+	AIoABoatAnchor* Best = nullptr;
+	float BestDistance = 200.f;
+	for (TActorIterator<AIoABoatAnchor> It(GetWorld()); It; ++It)
+	{
+		const FVector ToIt = It->GetActorLocation() - Here;
+		const float Distance = ToIt.Size2D();
+		// From the deck, not from the water under it.
+		if (AIoABuiltBoat::Of(*It) && FMath::Abs(ToIt.Z) < 160.f && Distance < BestDistance && (Distance < 90.f || FVector::DotProduct(Facing, ToIt.GetSafeNormal2D()) > 0.35f))
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	if (!Best || IsHelmCloser(Best))
+	{
+		return nullptr;
+	}
+	// A crate or bench beside it wins when it is nearer.
+	const AIoACraftingStation* Station = StationInReach();
+	const AIoAChest* Chest = ChestInReach();
+	const bool bOther = (Station && FVector::Dist2D(Station->GetActorLocation(), Here) < BestDistance)
+		|| (Chest && FVector::Dist2D(Chest->GetOpenLocation(), Here) < BestDistance);
+	return bOther ? nullptr : Best;
+}
+
+void UIoAInventoryComponent::Server_UseAnchor_Implementation(AIoABoatAnchor* Anchor)
+{
+	const UIoAVitalsComponent* Vitals = GetOwner()->FindComponentByClass<UIoAVitalsComponent>();
+	if (!Anchor || (Vitals && Vitals->IsDead()) || FVector::Dist(Anchor->GetActorLocation(), GetOwner()->GetActorLocation()) > InteractRange + 300.f)
+	{
+		return;
+	}
+	if (!Anchor->IsDown() && !Anchor->IsClear())
+	{
+		Client_Notice(FText::FromString(TEXT("A âncora precisa ficar na beira do barco, virada para o mar")));
+		return;
+	}
+	Anchor->SetDown(!Anchor->IsDown());
+	Client_Notice(FText::FromString(Anchor->IsDown() ? TEXT("Âncora solta: o barco fica preso aqui") : TEXT("Âncora recolhida")));
 }
 
 int32 UIoAInventoryComponent::CountFillable() const

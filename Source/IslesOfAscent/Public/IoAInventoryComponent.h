@@ -381,6 +381,9 @@ public:
 	/** The rain collector the player is next to and facing, if any (E fills the empty gourds). */
 	class AIoARainCollector* CollectorInReach() const;
 
+	/** The boat anchor the player is next to and facing, if it is the nearest thing E could use. */
+	class AIoABoatAnchor* AnchorInReach() const;
+
 	/** Empty containers in the bag that a rain collector can fill. */
 	int32 CountFillable() const;
 
@@ -724,6 +727,10 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_FillFromCollector(class AIoARainCollector* Collector);
+
+	/** Drops the anchor, or winds it up. */
+	UFUNCTION(Server, Reliable)
+	void Server_UseAnchor(class AIoABoatAnchor* Anchor);
 
 	/** Puts the bag's raw hides in the tannery to cure. */
 	UFUNCTION(Server, Reliable)

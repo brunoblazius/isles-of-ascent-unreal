@@ -58,11 +58,16 @@ public:
 	virtual bool IsUsable() const override { return Cells.Num() > 0; }
 	virtual bool IsHelmNear(const FVector& Location) const override;
 	virtual FVector GetBoardSpot(const ACharacter* Who) const override;
+	virtual bool IsAnchored() const override { return bAnchored; }
+
+	/** Looks again at the anchors on board (after one is dropped or raised). */
+	void RefreshAnchored();
 
 	UPROPERTY(VisibleAnywhere, Category = "Boat")
 	TObjectPtr<USceneComponent> Deck;
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -73,6 +78,7 @@ private:
 	uint32 BuiltKey = 0;
 	float LayoutTimer = 0.f;
 	bool bHasHelm = false;
+	bool bAnchored = false;
 };
 
 /** A mast on a built boat: its sail turns with the wind and its pennant streams, on every machine. */
@@ -98,4 +104,89 @@ private:
 	float ClothYaw = 0.f;
 	float Side = 1.f;
 	float Time = 0.f;
+};
+
+/** The windlass on a built boat: E drops its anchor over the side or winds it up. Any anchor down holds the boat. Saved. */
+UCLASS()
+class ISLESOFASCENT_API AIoABoatAnchor : public AIoABuildPiece
+{
+	GENERATED_BODY()
+
+public:
+	AIoABoatAnchor();
+	virtual void Tick(float DeltaSeconds) override;
+
+	UFUNCTION(BlueprintPure, Category = "Boat")
+	bool IsDown() const { return bDown; }
+
+	/** Whether the anchor hangs clear of the hull; pointed inboard it has nowhere to go. */
+	bool IsClear() const;
+
+	/** Server: drops or raises it. bInstant skips the way down (loaded from a save). */
+	void SetDown(bool bInDown, bool bInstant = false);
+
+	/** Where the anchor hangs on the piece, and how far down it goes (cm) and how fast (cm/s). */
+	UPROPERTY(EditAnywhere, Category = "Boat")
+	FVector HangSpot = FVector(102.f, 0.f, 70.f);
+
+	UPROPERTY(EditAnywhere, Category = "Boat")
+	float RopeLength = 1200.f;
+
+	UPROPERTY(EditAnywhere, Category = "Boat")
+	float RopeSpeed = 420.f;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void OnRecipeApplied() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+	void ShowRope();
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TObjectPtr<UStaticMeshComponent> Anchor;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TObjectPtr<UStaticMeshComponent> Rope;
+
+	UPROPERTY(Replicated)
+	bool bDown = false;
+
+	/** Rope let out now (cm), on each machine. */
+	float Out = 0.f;
+};
+
+/** A lantern on a post: lights itself at dusk and goes out at dawn, on every machine. Works on land too. */
+UCLASS()
+class ISLESOFASCENT_API AIoABoatLantern : public AIoABuildPiece
+{
+	GENERATED_BODY()
+
+public:
+	AIoABoatLantern();
+
+	/** Light at night (candelas) and how much of the night must have come before it is lit (0-1). */
+	UPROPERTY(EditAnywhere, Category = "Boat")
+	float Intensity = 16.f;
+
+	UPROPERTY(EditAnywhere, Category = "Boat")
+	float LitFrom = 0.3f;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void OnRecipeApplied() override;
+
+private:
+	void UpdateLight();
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TObjectPtr<class UPointLightComponent> Light;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> Glass;
+
+	float GlassGlow = 1.f;
+	/** 0 out, 1 lit. */
+	float Lit = -1.f;
+	FTimerHandle LightTimer;
 };

@@ -58,7 +58,7 @@ namespace
 	/** Hull and rig of a built boat: placed by the boat's own rules. */
 	bool IsBoatPart(EIoASnap Snap)
 	{
-		return Snap >= EIoASnap::BoatBase && Snap <= EIoASnap::BoatLadder;
+		return Snap >= EIoASnap::BoatBase && Snap <= EIoASnap::BoatAnchor;
 	}
 
 	/** Surfaces things stand on. */
@@ -835,7 +835,7 @@ bool UIoABuildComponent::IsOccupied(const UIoARecipeData* Recipe, const FTransfo
 	const UIoAPlaceableData* Placeable = PlaceableOf(Recipe);
 	// Boats keep half the longer hull between them.
 	const auto BoatRoom = [](const UIoAPlaceableData* Data) { return Data && Data->Boat ? FMath::Max(300.f, float(Data->Boat->HalfSize.X * Data->Boat->HullScale * 0.8f)) : 300.f; };
-	const float Radius = Placeable->Snap == EIoASnap::Water ? BoatRoom(Placeable) : Placeable->Snap == EIoASnap::Free ? 80.f : 20.f;
+	const float Radius = Placeable->Snap == EIoASnap::Water ? BoatRoom(Placeable) : Placeable->Snap == EIoASnap::Free ? 80.f : Placeable->Snap == EIoASnap::BoatAnchor ? 100.f : 20.f;
 	for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
 	{
 		const UIoAPlaceableData* Other = PlaceableOf(It->GetRecipe());
