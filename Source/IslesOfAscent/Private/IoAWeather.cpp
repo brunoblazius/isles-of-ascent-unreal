@@ -1,11 +1,15 @@
 #include "IoAWeather.h"
 
+#include "GerstnerWaterWaves.h"
 #include "IoAAudioSettings.h"
+#include "IoABoat.h"
+#include "IoABuildPiece.h"
 #include "IoADayCycle.h"
 #include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -15,17 +19,30 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
+#include "WaterBodyActor.h"
+#include "WaterBodyComponent.h"
+#include "WaterSubsystem.h"
 
 namespace
 {
 	const FName CoverageParam(TEXT("Cloud_GlobalCoverage"));
 	const FName StormParam(TEXT("StormClouds"));
 	constexpr float RainCellSize = 150.f;
+	/** Rings around the listener where the shoreline is looked for (cm). */
+	constexpr float ShoreRings[] = { 400.f, 1000.f, 2000.f, 3500.f, 5500.f, 8000.f, 11000.f };
+	constexpr int32 ShoreSpokes = 16;
+	constexpr float NoShore = 100000.f;
 
 	FCollisionObjectQueryParams SolidObjects()
 	{
@@ -94,6 +111,16 @@ AIoAWeather::AIoAWeather()
 	WindAudio->SetupAttachment(Root);
 	WindAudio->bAutoActivate = false;
 	WindAudio->bAllowSpatialization = false;
+
+	for (TPair<TObjectPtr<UAudioComponent>*, const TCHAR*> Loop : { TPair<TObjectPtr<UAudioComponent>*, const TCHAR*>(&SeaWindAudio, TEXT("SeaWindAudio")),
+		TPair<TObjectPtr<UAudioComponent>*, const TCHAR*>(&BeachAudio, TEXT("BeachAudio")), TPair<TObjectPtr<UAudioComponent>*, const TCHAR*>(&OpenSeaAudio, TEXT("OpenSeaAudio")) })
+	{
+		UAudioComponent* Audio = CreateDefaultSubobject<UAudioComponent>(Loop.Value);
+		Audio->SetupAttachment(Root);
+		Audio->bAutoActivate = false;
+		Audio->bAllowSpatialization = false;
+		*Loop.Key = Audio;
+	}
 
 	Bolt = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Bolt"));
 	Bolt->SetupAttachment(Root);
@@ -178,6 +205,176 @@ void AIoAWeather::BeginPlay()
 	{
 		WindAudio->SetSound(WindSound);
 		WindAudio->Play(FMath::FRandRange(0.f, 8.f));
+	}
+	if (!IsNetMode(NM_DedicatedServer))
+	{
+		// The sea loops start silent; UpdateSound brings them in.
+		for (const TPair<UAudioComponent*, USoundBase*>& Loop : { TPair<UAudioComponent*, USoundBase*>(SeaWindAudio, SeaWindSound),
+			TPair<UAudioComponent*, USoundBase*>(BeachAudio, BeachSound), TPair<UAudioComponent*, USoundBase*>(OpenSeaAudio, OpenSeaSound) })
+		{
+			if (Loop.Value)
+			{
+				Loop.Key->SetSound(Loop.Value);
+				Loop.Key->SetVolumeMultiplier(0.f);
+				Loop.Key->Play(FMath::FRandRange(0.f, 15.f));
+			}
+		}
+	}
+	SetUpSea();
+}
+
+void AIoAWeather::SetUpSea()
+{
+	for (TActorIterator<AWaterBody> It(GetWorld()); It; ++It)
+	{
+		UWaterBodyComponent* Body = It->GetWaterBodyComponent();
+		if (!Body || It->GetWaterBodyType() != EWaterBodyType::Ocean)
+		{
+			continue;
+		}
+		const UGerstnerWaterWaves* Source = Body->GetWaterWaves() ? Cast<UGerstnerWaterWaves>(Body->GetWaterWaves()->GetWaterWaves()) : nullptr;
+		const UGerstnerWaterWaveGeneratorSimple* Heights = Source ? Cast<UGerstnerWaterWaveGeneratorSimple>(Source->GerstnerWaveGenerator) : nullptr;
+		if (!Heights)
+		{
+			return;
+		}
+		BaseAmplitude = FVector2D(Heights->MinAmplitude, Heights->MaxAmplitude);
+		SeaWaves = DuplicateObject<UGerstnerWaterWaves>(Source, *It);
+		SeaWaves->SetFlags(RF_Transient);
+		// Handed over at its highest, so whatever the water mesh remembers of its size fits every sea.
+		SeaScale = WaveScale.Y;
+		UpdateSea(0.f);
+		It->SetWaterWaves(SeaWaves);
+		SeaScale = FMath::Lerp(WaveScale.X, WaveScale.Y, FMath::Pow(FMath::Clamp(WindStrength / FMath::Max(1.f, RainWind.Y), 0.f, 1.f), 1.5f));
+		UpdateSea(0.f);
+		return;
+	}
+}
+
+float AIoAWeather::GetSeaForce() const
+{
+	return FMath::Clamp((SeaScale - WaveScale.X) / FMath::Max(0.01f, WaveScale.Y - WaveScale.X), 0.f, 1.f);
+}
+
+void AIoAWeather::UpdateSea(float DeltaSeconds)
+{
+	const AGameStateBase* State = GetWorld()->GetGameState();
+	if (UWaterSubsystem* Water = State && DeltaSeconds > 0.f ? UWaterSubsystem::GetWaterSubsystem(GetWorld()) : nullptr)
+	{
+		// Runs on by itself and leans towards the server's time, whose corrections come in small steps.
+		const float ServerTime = State->GetServerWorldTimeSeconds();
+		SeaClock = SeaClock < 0.f || FMath::Abs(SeaClock + DeltaSeconds - ServerTime) > 1.f ? ServerTime
+			: SeaClock + DeltaSeconds + (ServerTime - SeaClock - DeltaSeconds) * FMath::Min(1.f, DeltaSeconds * 0.5f);
+		Water->SetSmoothedWorldTimeSeconds(SeaClock);
+		Water->SetShouldOverrideSmoothedWorldTimeSeconds(true);
+		Water->SetOverrideSmoothedWorldTimeSeconds(SeaClock);
+	}
+	const float Force = FMath::Clamp(WindStrength / FMath::Max(1.f, RainWind.Y), 0.f, 1.f);
+	const float Target = FMath::Lerp(WaveScale.X, WaveScale.Y, FMath::Pow(Force, 1.5f));
+	SeaScale = DeltaSeconds > 0.f ? FMath::FInterpConstantTo(SeaScale, Target, DeltaSeconds, WaveChange) : SeaScale;
+	if (!SeaWaves || FMath::Abs(SeaScale - AppliedSeaScale) < 0.002f)
+	{
+		return;
+	}
+	AppliedSeaScale = SeaScale;
+	// Only the heights change: lengths and directions set where each wave is, and changing them would make the sea jump.
+	UGerstnerWaterWaveGeneratorSimple* Heights = CastChecked<UGerstnerWaterWaveGeneratorSimple>(SeaWaves->GerstnerWaveGenerator);
+	Heights->MinAmplitude = BaseAmplitude.X * SeaScale;
+	Heights->MaxAmplitude = BaseAmplitude.Y * SeaScale;
+	SeaWaves->RecomputeWaves(false);
+	if (FWaterBodyManager* Water = UWaterSubsystem::GetWaterBodyManager(GetWorld()))
+	{
+		Water->RequestWaveDataRebuild();
+	}
+	if (SeaParameters && !IsNetMode(NM_DedicatedServer))
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(this, SeaParameters, TEXT("Forca"), GetSeaForce());
+	}
+}
+
+void AIoAWeather::FloatSwimmers(float DeltaSeconds)
+{
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		const UCharacterMovementComponent* Movement = It->GetCharacterMovement();
+		const bool bSwims = Movement && Movement->IsSwimming();
+		float* Lift = Floating.Find(*It);
+		if (!bSwims && !Lift)
+		{
+			continue;
+		}
+		const FVector At = It->GetActorLocation();
+		float Flat = 0.f, Wave = 0.f;
+		const bool bSea = AIoABoat::WaterSurfaceAt(GetWorld(), At, false, Flat) && AIoABoat::WaterSurfaceAt(GetWorld(), At, true, Wave);
+		// Less and less the deeper they dive: 1.5 m below the surface the water is still.
+		const float Want = bSwims && bSea ? FMath::Clamp(1.f - (Flat - 60.f - At.Z) / 150.f, 0.f, 1.f) : 0.f;
+		const float Now = FMath::FInterpConstantTo(Lift ? *Lift : 0.f, Want, DeltaSeconds, 2.f);
+		const float Up = Now * (Wave - Flat);
+		// The visible body hangs from the character's own mesh, whose height the character's Blueprint sets while swimming.
+		for (USceneComponent* Child : It->GetMesh()->GetAttachChildren())
+		{
+			if (Child && Child->IsA<USkeletalMeshComponent>())
+			{
+				Child->SetRelativeLocation(It->GetMesh()->GetComponentTransform().InverseTransformVector(FVector(0.f, 0.f, Up)));
+			}
+		}
+		if (USpringArmComponent* Arm = It->FindComponentByClass<USpringArmComponent>())
+		{
+			Arm->TargetOffset.Z = Up;
+		}
+		if (Now > 0.f || bSwims)
+		{
+			Floating.Add(*It, Now);
+		}
+		else
+		{
+			Floating.Remove(*It);
+		}
+	}
+}
+
+bool AIoAWeather::IsSeaAt(const FVector2D& At) const
+{
+	// Piers, trees and boats stand over the ground: the lowest thing hit is the ground itself.
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, FVector(At, 12000.f), FVector(At, SeaLevel - 60.f), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(IoAShore), false));
+	for (const FHitResult& Hit : Hits)
+	{
+		const AActor* What = Hit.GetActor();
+		if (Hit.ImpactPoint.Z > SeaLevel - 50.f && What && !What->IsA<AWaterBody>() && !What->IsA<AIoABuildPiece>())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AIoAWeather::SampleShore(const FVector& Around)
+{
+	constexpr int32 Samples = ShoreSpokes * UE_ARRAY_COUNT(ShoreRings);
+	if (ShoreSample == 0)
+	{
+		ShoreCentre = FVector2D(Around);
+		AIoABoat::WaterSurfaceAt(GetWorld(), Around, false, SeaLevel);
+		bShoreFromSea = IsSeaAt(ShoreCentre);
+		ShoreNearest = NoShore;
+	}
+	for (int32 Step = 0; Step < 8 && ShoreSample < Samples; ++Step, ++ShoreSample)
+	{
+		// Nearest ring first: the first one that differs settles it.
+		const float Radius = ShoreRings[ShoreSample / ShoreSpokes];
+		const float Angle = (ShoreSample % ShoreSpokes) * UE_TWO_PI / ShoreSpokes;
+		if (IsSeaAt(ShoreCentre + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius) != bShoreFromSea)
+		{
+			ShoreNearest = Radius;
+			ShoreSample = Samples;
+			break;
+		}
+	}
+	if (ShoreSample >= Samples)
+	{
+		ShoreDistance = bShoreFromSea ? ShoreNearest : -ShoreNearest;
+		ShoreSample = 0;
 	}
 }
 
@@ -402,6 +599,7 @@ void AIoAWeather::Tick(float DeltaSeconds)
 	RainAmount = FMath::FInterpConstantTo(RainAmount, bRaining ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(FadeTime, 0.1f));
 	WindYaw = FMath::FixedTurn(WindYaw, WindYawTarget, 4.f * DeltaSeconds);
 	WindStrength = FMath::FInterpConstantTo(WindStrength, WindStrengthTarget, DeltaSeconds, 30.f);
+	UpdateSea(DeltaSeconds);
 
 	if (IsNetMode(NM_DedicatedServer))
 	{
@@ -421,6 +619,8 @@ void AIoAWeather::Tick(float DeltaSeconds)
 		UpdateDrops(DeltaSeconds, Camera);
 		UpdateSky();
 	}
+	FloatSwimmers(DeltaSeconds);
+	SampleShore(PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : Camera);
 	UpdateSound(Camera);
 }
 
@@ -609,13 +809,32 @@ void AIoAWeather::UpdateSound(const FVector& Camera)
 	const bool bCovered = Pawn && IsSheltered(Pawn->GetActorLocation() + FVector(0.f, 0.f, 60.f), Pawn);
 	SoundShelter = FMath::FInterpConstantTo(SoundShelter, bCovered ? 1.f : 0.f, GetWorld()->GetDeltaSeconds(), 2.f);
 	const float Cutoff = FMath::Lerp(20000.f, 1800.f, SoundShelter);
+	const float Muffled = FMath::Lerp(1.f, 0.5f, SoundShelter);
+	auto Play = [this, Cutoff](UAudioComponent* Audio, float Volume)
+	{
+		Audio->SetVolumeMultiplier(Volume);
+		Audio->SetLowPassFilterEnabled(SoundShelter > 0.01f);
+		Audio->SetLowPassFilterFrequency(Cutoff);
+	};
+
+	// Surf on both sides of the shoreline, then swell and the open sea's wind further out.
+	const float Step = GetWorld()->GetDeltaSeconds();
+	BeachMix = FMath::FInterpConstantTo(BeachMix, 1.f - FMath::SmoothStep(800.f, 8000.f, FMath::Abs(ShoreDistance)), Step, 0.4f);
+	OpenSeaMix = FMath::FInterpConstantTo(OpenSeaMix, FMath::SmoothStep(300.f, 6000.f, ShoreDistance), Step, 0.4f);
+	SeaWindMix = FMath::FInterpConstantTo(SeaWindMix, FMath::SmoothStep(1500.f, 8000.f, ShoreDistance), Step, 0.4f);
+	const float Sea = SeaVolume * UIoAAudioSettings::Get(EIoAVolume::Sea) * FMath::Lerp(0.5f, 1.f, GetSeaForce()) * Muffled;
+	Play(BeachAudio, Sea * BeachMix);
+	Play(OpenSeaAudio, Sea * OpenSeaMix);
+
 	if (WindSound)
 	{
 		const float Force = FMath::Clamp(WindStrength / FMath::Max(1.f, RainWind.Y), 0.f, 1.f);
-		WindAudio->SetVolumeMultiplier(WindVolume * UIoAAudioSettings::Get(EIoAVolume::Wind) * Force * FMath::Lerp(1.f, 0.5f, SoundShelter));
+		const float Volume = WindVolume * UIoAAudioSettings::Get(EIoAVolume::Wind) * Force * Muffled;
+		const float AtSea = SeaWindSound ? SeaWindMix : 0.f;
 		WindAudio->SetPitchMultiplier(FMath::Lerp(0.92f, 1.08f, Force));
-		WindAudio->SetLowPassFilterEnabled(SoundShelter > 0.01f);
-		WindAudio->SetLowPassFilterFrequency(Cutoff);
+		SeaWindAudio->SetPitchMultiplier(FMath::Lerp(0.92f, 1.08f, Force));
+		Play(WindAudio, Volume * FMath::Cos(AtSea * UE_HALF_PI));
+		Play(SeaWindAudio, Volume * FMath::Sin(AtSea * UE_HALF_PI));
 	}
 	if (!RainSound)
 	{

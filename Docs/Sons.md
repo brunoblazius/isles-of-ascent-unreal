@@ -44,6 +44,15 @@
   em `GameUserSettings.ini`, seção `[IoA.Audio]`.
 - Código: `UIoAAudioSettings`. O Geral muda o volume do jogo inteiro; os outros dois são lidos pelo `AIoAWeather`.
 
+## Mar
+
+- Três sons contínuos em `/Game/IoA/Audio/Mar`, cortados por `SourceArt/Audio/mar_sons.py` (ElevenLabs, plano grátis: só teste):
+  `S_Praia_Loop` (onda na areia), `S_AltoMar_Loop` (água batendo) e `S_VentoMar_Loop` (vento sem folhas).
+- O `AIoAWeather` mede a distância do jogador até a costa (`GetShoreDistance`, positiva no mar) com traçados em anéis de 4 a 110 m.
+- Praia: cheia até 8 m da água, some a 80 m, para os dois lados. Alto-mar: entra de 3 a 60 m mar adentro. O vento do mar
+  substitui o vento com folhas entre 15 e 80 m. Tudo fica mais alto com o mar agitado e abafado debaixo de teto.
+- Volume do jogador: controle **Mar** em Configurações; o **Vento** vale para os dois ventos.
+
 ## Como funciona (ferramentas)
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
   Outra ferramenta só precisa da lista preenchida no seu Data Asset.

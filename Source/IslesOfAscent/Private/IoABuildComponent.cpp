@@ -501,6 +501,71 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		return Top;
 	};
 
+	// Building stairs from the top down. Aiming at the lower half of a sloped piece hangs the next one below it; aiming at a
+	// floor near an open edge, with the steps turned to run down over that edge, hangs the first one there.
+	// Moves Location (its Z too) and PieceYaw when it applies.
+	auto HangFromAbove = [&]()
+	{
+		const AIoABuildPiece* Under = Cast<AIoABuildPiece>(Hit.GetActor());
+		const UIoAPlaceableData* UnderData = Under ? DataOf(Under) : nullptr;
+		// Corner stairs leave their cell on the way up, so their top isn't over the cell they start in.
+		if (!UnderData || !Placeable->Mesh || Placeable->Mesh->GetBoundingBox().GetSize().GetMax() > G * 1.2f)
+		{
+			return false;
+		}
+		const bool bSlope = UnderData->Snap == EIoASnap::Slope;
+		if (!bSlope && !IsFloorLike(UnderData->Snap))
+		{
+			return false;
+		}
+		const float DownYaw = bSlope ? float(YawOf(Under) - UnderData->YawOffset) : PieceYaw;
+		const FVector Down = FRotator(0.f, DownYaw, 0.f).RotateVector(FVector::RightVector);
+		const FVector From = PlaceOf(Under);
+		const float Along = FVector::DotProduct(Hit.ImpactPoint - From, Down);
+		if (Along < (bSlope ? 0.f : G * 0.17f) || Along > G * 0.6f)
+		{
+			return false;
+		}
+		const float Level = bSlope ? From.Z : TopOf(Under);
+		const FVector Edge = From + Down * (G / 2.f);
+		const FVector Next = From + Down * G;
+		for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
+		{
+			const UIoAPlaceableData* Other = DataOf(*It);
+			if (!Other || *It == Under)
+			{
+				continue;
+			}
+			const FVector There = PlaceOf(*It);
+			// Something already carries this edge or closes it, or the floor goes on.
+			const bool bCarries = bSlope && Other->Snap == EIoASnap::Wall && FMath::Abs(There.Z + Other->Height - Level) < 30.f;
+			const bool bCloses = !bSlope && ((Other->Snap == EIoASnap::Wall && FMath::Abs(There.Z - Level) < 30.f)
+				|| ((Other->Snap == EIoASnap::BoatEdge || Other->Snap == EIoASnap::BoatEnd) && !Other->bBoatEntrance));
+			if ((bCarries || bCloses) && FVector::Dist2D(There, Edge) < G * 0.2f)
+			{
+				return false;
+			}
+			if (IsFloorLike(Other->Snap) && FVector::Dist2D(There, Next) < G * 0.2f && FMath::Abs(TopOf(*It) - Level) < 30.f)
+			{
+				return false;
+			}
+		}
+		// The steps must not end up inside the ground (none within reach, as over deep water, is fine).
+		float Ground;
+		FVector Below(Next.X, Next.Y, Level);
+		if (SurfaceBelow(Frame.TransformPosition(Below), Ground))
+		{
+			const FVector Over = Frame.TransformPosition(Below);
+			if (Frame.InverseTransformPosition(FVector(Over.X, Over.Y, Ground)).Z > Level - Placeable->Height + 40.f)
+			{
+				return false;
+			}
+		}
+		Location = FVector(Next.X, Next.Y, Level - Placeable->Height);
+		PieceYaw = DownYaw;
+		return true;
+	};
+
 	if (bAttached || Snap == EIoASnap::Water)
 	{
 		// Already placed above (on its tile, or on the sea).
@@ -542,7 +607,8 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 		const FRotator Facing(0.f, PieceYaw, 0.f);
 		const FVector Downhill = Facing.RotateVector(FVector::RightVector);
 		float Top = -TNumericLimits<float>::Max();
-		for (TActorIterator<AIoABuildPiece> It(GetWorld()); It; ++It)
+		const bool bFromAbove = HangFromAbove();
+		for (TActorIterator<AIoABuildPiece> It(GetWorld()); It && !bFromAbove; ++It)
 		{
 			const UIoAPlaceableData* Other = DataOf(*It);
 			const FVector There = PlaceOf(*It);
@@ -555,6 +621,10 @@ bool UIoABuildComponent::ComputePlacement(const UIoARecipeData* Recipe, float In
 			{
 				Top = FMath::Max(Top, There.Z + Other->Height);
 			}
+		}
+		if (bFromAbove)
+		{
+			Top = Location.Z;
 		}
 		if (Top == -TNumericLimits<float>::Max())
 		{

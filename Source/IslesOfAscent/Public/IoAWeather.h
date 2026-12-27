@@ -14,6 +14,8 @@ class UDirectionalLightComponent;
 class USkyLightComponent;
 class UExponentialHeightFogComponent;
 class UVolumetricCloudComponent;
+class UGerstnerWaterWaves;
+class UMaterialParameterCollection;
 
 /**
  * Rain and wind for the whole island. One per level (placed in the map).
@@ -45,6 +47,14 @@ public:
 	/** Horizontal wind in cm/s (direction and strength). */
 	UFUNCTION(BlueprintPure, Category = "Weather")
 	FVector GetWind() const;
+
+	/** How rough the sea is on this machine: 0 calm, 1 the worst storm. */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	float GetSeaForce() const;
+
+	/** From this machine's player to the shoreline in cm: above 0 out at sea, below 0 inland. */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	float GetShoreDistance() const { return ShoreDistance; }
 
 	/** Something solid above Location (a roof, a cover, a tree) keeps the rain off. */
 	UFUNCTION(BlueprintPure, Category = "Weather")
@@ -118,6 +128,34 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
 	float WindVolume = 0.6f;
 
+	/** The same out at sea, with no leaves in it: takes over from WindSound away from the shore. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	TObjectPtr<USoundBase> SeaWindSound;
+
+	/** Waves on the beach, heard near the shoreline on both sides of it. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	TObjectPtr<USoundBase> BeachSound;
+
+	/** Swell and lapping water, heard away from the shore. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	TObjectPtr<USoundBase> OpenSeaSound;
+
+	/** Volume of the sea sounds in a storm; a calm sea is about half of it. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	float SeaVolume = 0.6f;
+
+	/** Height of the ocean's waves, times what its wave asset says: with no wind, and with the strongest. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sea")
+	FVector2D WaveScale = FVector2D(0.7f, 2.6f);
+
+	/** How fast the sea answers the wind (wave scale per second). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sea")
+	float WaveChange = 0.06f;
+
+	/** Gets "Forca" (0 calm, 1 storm), read by the surf on the beaches. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sea")
+	TObjectPtr<UMaterialParameterCollection> SeaParameters;
+
 	/** Sun, sky light and fog at full rain, relative to the map's own values. */
 	UPROPERTY(EditAnywhere, Category = "Weather|Sky")
 	float RainSunScale = 0.3f;
@@ -183,6 +221,15 @@ private:
 	void UpdateSky();
 	void UpdateSound(const FVector& Camera);
 	void FindSky();
+	/** Gives the ocean its own copy of the waves, so the asset is left alone. */
+	void SetUpSea();
+	void UpdateSea(float DeltaSeconds);
+	/** Lifts whoever swims at the surface with the waves (what is seen, on each machine: their body still swims in flat water). */
+	void FloatSwimmers(float DeltaSeconds);
+	/** Measures ShoreDistance a few traces at a time. */
+	void SampleShore(const FVector& Around);
+	/** Whether the ground there (whatever stands on it) is below the sea. */
+	bool IsSeaAt(const FVector2D& At) const;
 	float FloorAt(const FVector& Point, const FVector& Camera);
 	void RespawnDrop(int32 Index, const FVector& Camera, bool bAnywhere);
 
@@ -204,6 +251,18 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Weather")
 	TObjectPtr<UAudioComponent> WindAudio;
+
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UAudioComponent> SeaWindAudio;
+
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UAudioComponent> BeachAudio;
+
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UAudioComponent> OpenSeaAudio;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UGerstnerWaterWaves> SeaWaves;
 
 	UPROPERTY(VisibleAnywhere, Category = "Weather")
 	TObjectPtr<UInstancedStaticMeshComponent> Bolt;
@@ -236,6 +295,26 @@ private:
 	float NextWindTime = 0.f;
 	bool bVisuals = false;
 	float SoundShelter = 0.f;
+
+	/** The wave asset's own heights (smallest, largest) and how far they are scaled now. */
+	FVector2D BaseAmplitude = FVector2D::ZeroVector;
+	float SeaScale = 1.f;
+	float AppliedSeaScale = -1.f;
+	float SeaLevel = 0.f;
+	/** Time the waves run on: the server's, so everyone sees the same wave in the same place. */
+	float SeaClock = -1.f;
+
+	/** Metres-ish (cm) from the listener to the shoreline: above 0 out at sea, below 0 inland. */
+	float ShoreDistance = -100000.f;
+	int32 ShoreSample = 0;
+	bool bShoreFromSea = false;
+	float ShoreNearest = 0.f;
+	FVector2D ShoreCentre = FVector2D::ZeroVector;
+	/** How far each swimmer is lifted with the waves now, 0 to 1. */
+	TMap<TWeakObjectPtr<class ACharacter>, float> Floating;
+	float BeachMix = 0.f;
+	float OpenSeaMix = 0.f;
+	float SeaWindMix = 0.f;
 
 	TArray<FVector> DropPos;
 	TArray<FTransform> DropXforms;

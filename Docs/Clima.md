@@ -120,3 +120,14 @@ Fica em `UIoAVitalsComponent` (servidor), na barra **Calor** do HUD.
 - **Molhado:** cerca de 25 s de chuva forte ou 2 s nadando; seca em 90 s.
 - **Barra zerada:** a vida não se recupera e cai 0,5 por segundo.
 - O calor é salvo por jogador. Teste (servidor): `IoA.Warmth 20`.
+
+## Mar e ondas
+
+- **Força do mar:** segue o vento. A altura das ondas vai de 0,7 (sem vento) a 2,6 vezes (`WaveScale`) a do asset `WW_IslandSea`,
+  mudando aos poucos (`WaveChange`, uns 30 s até a tempestade). Só a altura muda; comprimento e direção não, senão o mar "pula".
+  Cada máquina calcula a sua, a partir do mesmo vento replicado. O asset não é alterado: o oceano recebe uma cópia.
+- **Barcos, itens e boia** já seguiam as ondas. **Quem nada** agora sobe e desce com elas: só o corpo visível e a câmera; a física
+  continua na água parada, então fôlego e afogamento não mudam. O efeito some ao mergulhar.
+- **Ondas na praia:** `M_Mar_Arrebentacao` sobre 29 malhas `Praia_Ondas_*` que acompanham a costa das duas ilhas. A onda vem, quebra,
+  a espuma sobe a areia e volta. Lê `MPC_Mar.Forca` (0 calmo, 1 tempestade). Penhascos ficam sem.
+- **Refazer a faixa** (se o terreno da costa mudar): medir o relevo, `blender/scripts/praia_faixa.py` e `SourceArt/Terreno/praia_material.py`.

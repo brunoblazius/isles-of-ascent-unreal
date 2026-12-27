@@ -611,6 +611,7 @@ void UIoAMainMenuWidget::BuildSettings()
 	};
 	AddVolume(TEXT("Geral"), EIoAVolume::General);
 	AddVolume(TEXT("Vento"), EIoAVolume::Wind);
+	AddVolume(TEXT("Mar"), EIoAVolume::Sea);
 	AddVolume(TEXT("Chuva e trovões"), EIoAVolume::Rain);
 	UButton* Back = SecondaryButton(WidgetTree);
 	Back->SetContent(IoAUI::MakeText(WidgetTree, Txt(TEXT("Voltar")), 24, true, Cream));

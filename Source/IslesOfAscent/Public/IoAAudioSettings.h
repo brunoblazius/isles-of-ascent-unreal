@@ -10,6 +10,7 @@ enum class EIoAVolume : uint8
 	General,
 	Wind,
 	Rain,
+	Sea,
 	Count
 };
 

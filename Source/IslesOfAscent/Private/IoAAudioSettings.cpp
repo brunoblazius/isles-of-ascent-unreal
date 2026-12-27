@@ -8,8 +8,8 @@ namespace
 {
 	const TCHAR* VolumeSection = TEXT("IoA.Audio");
 	constexpr int32 Volumes = static_cast<int32>(EIoAVolume::Count);
-	const TCHAR* VolumeKeys[Volumes] = { TEXT("General"), TEXT("Wind"), TEXT("Rain") };
-	const float VolumeDefaults[Volumes] = { 1.f, 0.6f, 1.f };
+	const TCHAR* VolumeKeys[Volumes] = { TEXT("General"), TEXT("Wind"), TEXT("Rain"), TEXT("Sea") };
+	const float VolumeDefaults[Volumes] = { 1.f, 0.6f, 1.f, 1.f };
 
 	/** This machine's volumes, read from disk the first time. */
 	float* Values()
