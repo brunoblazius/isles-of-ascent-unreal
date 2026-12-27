@@ -41,3 +41,6 @@ production/session-state/
 
 # Downloaded archives (their extracted FBX files are kept)
 SourceArt/**/*.zip
+
+# Third-party sound packs: the originals stay out of the public repository
+SourceArt/Audio/Passos/Nebula/

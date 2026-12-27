@@ -65,11 +65,13 @@
   um deles encosta no chão. Fora da tela, conta por distância. `IoA.StepLog 1` escreve cada passo no log.
 - Sons e volumes em `/Game/IoA/Audio/Passos/DA_Passos`, por tipo de chão. Só a **grama** tem som (camada `LI_Grass` do terreno,
   material físico `PM_Grama`). Areia, madeira e pedra ficam mudas de propósito.
-- Cada pisada na grama junta **duas camadas** sorteadas: o pé (`S_Passo_Pe_01..11`) e a grama roçando (`S_Passo_Capim_01..11`,
-  lista `Brush`), com tom e volume um pouco diferentes. Na corrida com Shift as duas ficam mais fortes, a grama mais que o pé.
-- As camadas saem de duas caminhadas inteiras da ElevenLabs, separadas por frequência em `SourceArt/Audio/passos_camadas.py`,
-  que também monta as prévias `Passos/Previa_*.wav`. O usuário aprovou a **equilibrada** (as duas camadas com o mesmo peso).
-- Passos gerados um a um soaram artificiais e foram descartados (27/12/2026). Pendente: camada do couro e pé descalço ou calçado.
+- Sons do pacote grátis [Character Footsteps (Dirt & Grass)](https://nebula-audio.itch.io/character-footsteps-rock-grass-pack-1),
+  de **nebula audio** (citar nos créditos). O autor libera o uso em jogos comerciais nos comentários: "Yes! it's royalty free".
+- Andando: `S_Passo_Andar_01..06`. Correndo: `S_Passo_Correr_01..07`, mais fortes com Shift. O pé e a grama vêm juntos em cada som.
+- `SourceArt/Audio/passos_grama.py` corta os originais (`Passos/Nebula/`, fora do Git): uma batida só por passo, até 0,22 s na corrida,
+  porque a pisada seguinte vem em 0,30 s, ou 0,255 s com Shift. Som mais longo ou com batida dupla **soa como eco**.
+- Descartados: passos gerados na ElevenLabs um a um e em duas camadas (`passos_camadas.py`), artificiais e com eco (27/12/2026).
+  A segunda camada (`Brush`) continua no código, vazia. Pendente: som conforme o calçado e couro rangendo.
 
 ## Como funciona (ferramentas)
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
