@@ -13,11 +13,13 @@
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/GameUserSettings.h"
+#include "IoAAudioSettings.h"
 #include "IoABodyData.h"
 #include "IoAInventoryComponent.h"
 #include "IoAProfileSave.h"
@@ -567,8 +569,57 @@ void UIoAMainMenuWidget::BuildSettings()
 			Settings->ApplySettings(false);
 		});
 	}
+	Box->AddChildToVerticalBox(IoAUI::MakeText(WidgetTree, Txt(TEXT("Som")), 22, true, IoAUI::Text))->SetPadding(FMargin(0.f, 6.f, 0.f, 8.f));
+	auto AddVolume = [this, Box](const TCHAR* Title, EIoAVolume Volume)
+	{
+		auto Percent = [](float Value) { return Txt(FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Value * 100.f))); };
+		const float Current = UIoAAudioSettings::Get(Volume);
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		USizeBox* NameSize = WidgetTree->ConstructWidget<USizeBox>();
+		NameSize->SetWidthOverride(190.f);
+		NameSize->AddChild(IoAUI::MakeText(WidgetTree, Txt(Title), 20, false, Cream));
+		Row->AddChildToHorizontalBox(NameSize)->SetVerticalAlignment(VAlign_Center);
+
+		USlider* Slider = WidgetTree->ConstructWidget<USlider>();
+		FSliderStyle Style;
+		Style.SetNormalBarImage(IoAUI::RoundedBrush(IoAUI::GoldDim, IoAUI::GoldDim, 3.f, 0.f));
+		Style.SetHoveredBarImage(IoAUI::RoundedBrush(IoAUI::Gold, IoAUI::Gold, 3.f, 0.f));
+		Style.SetBarThickness(6.f);
+		FSlateBrush Knob = IoAUI::RoundedBrush(IoAUI::GoldBright, IoAUI::GoldBright, 11.f, 0.f);
+		Knob.ImageSize = FVector2D(22.f, 22.f);
+		Style.SetNormalThumbImage(Knob);
+		Style.SetHoveredThumbImage(Knob);
+		Slider->SetWidgetStyle(Style);
+		Slider->SetStepSize(0.05f);
+		Slider->SetValue(Current);
+		USizeBox* SliderSize = WidgetTree->ConstructWidget<USizeBox>();
+		SliderSize->SetWidthOverride(300.f);
+		SliderSize->SetHeightOverride(30.f);
+		SliderSize->AddChild(Slider);
+		Row->AddChildToHorizontalBox(SliderSize)->SetVerticalAlignment(VAlign_Center);
+
+		UTextBlock* Value = IoAUI::MakeText(WidgetTree, Percent(Current), 20, true, Cream);
+		UHorizontalBoxSlot* ValueSlot = Row->AddChildToHorizontalBox(Value);
+		ValueSlot->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
+		ValueSlot->SetVerticalAlignment(VAlign_Center);
+		OnSlide(Slider, [this, Volume, Value, Percent](float New)
+		{
+			UIoAAudioSettings::Set(this, Volume, New);
+			Value->SetText(Percent(New));
+		}, [] { UIoAAudioSettings::Save(); });
+		Box->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+	};
+	AddVolume(TEXT("Geral"), EIoAVolume::General);
+	AddVolume(TEXT("Vento"), EIoAVolume::Wind);
+	AddVolume(TEXT("Chuva e trovões"), EIoAVolume::Rain);
 	UButton* Back = SecondaryButton(WidgetTree);
 	Back->SetContent(IoAUI::MakeText(WidgetTree, Txt(TEXT("Voltar")), 24, true, Cream));
-	OnClick(Back, [this] { Go(bPauseMode ? EPage::Pause : EPage::Main); });
-	Box->AddChildToVerticalBox(Back)->SetHorizontalAlignment(HAlign_Left);
+	OnClick(Back, [this]
+	{
+		UIoAAudioSettings::Save();
+		Go(bPauseMode ? EPage::Pause : EPage::Main);
+	});
+	UVerticalBoxSlot* BackSlot = Box->AddChildToVerticalBox(Back);
+	BackSlot->SetHorizontalAlignment(HAlign_Left);
+	BackSlot->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
 }

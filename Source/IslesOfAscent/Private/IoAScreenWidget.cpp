@@ -4,6 +4,7 @@
 #include "Components/BackgroundBlur.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/Slider.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
@@ -16,6 +17,25 @@ void UIoAPanelAction::Run()
 	{
 		OnRun();
 	}
+}
+
+void UIoAPanelAction::RunValue(float Value)
+{
+	if (OnValue)
+	{
+		OnValue(Value);
+	}
+}
+
+void UIoAScreenWidget::OnSlide(USlider* Slider, TFunction<void(float)> Change, TFunction<void()> Done)
+{
+	UIoAPanelAction* Action = NewObject<UIoAPanelAction>(this);
+	Action->OnValue = MoveTemp(Change);
+	Action->OnRun = MoveTemp(Done);
+	Actions.Add(Action);
+	Slider->OnValueChanged.AddDynamic(Action, &UIoAPanelAction::RunValue);
+	Slider->OnMouseCaptureEnd.AddDynamic(Action, &UIoAPanelAction::Run);
+	Slider->OnControllerCaptureEnd.AddDynamic(Action, &UIoAPanelAction::Run);
 }
 
 void UIoAScreenWidget::Init(UIoAInventoryComponent* InInventory)

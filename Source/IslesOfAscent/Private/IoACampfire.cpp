@@ -1,7 +1,9 @@
 #include "IoACampfire.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Sound/SoundBase.h"
 
 AIoACampfire::AIoACampfire()
 {
@@ -23,6 +25,21 @@ AIoACampfire::AIoACampfire()
 	Light->SetCastShadows(false);
 	Light->SetIntensityUnits(ELightUnits::Candelas);
 	Light->SetIntensity(BaseIntensity);
+
+	Crackle = CreateDefaultSubobject<UAudioComponent>(TEXT("Crackle"));
+	Crackle->SetupAttachment(Mesh);
+	Crackle->SetRelativeLocation(FVector(0.f, 0.f, 30.f));
+	Crackle->bAutoActivate = false;
+}
+
+void AIoACampfire::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetNetMode() != NM_DedicatedServer && Crackle->Sound)
+	{
+		// Each fire starts at its own point of the loop, so two side by side do not crackle together.
+		Crackle->Play(FMath::FRandRange(0.f, FMath::Min(Crackle->Sound->GetDuration(), 60.f) * 0.9f));
+	}
 }
 
 void AIoACampfire::Tick(float DeltaSeconds)

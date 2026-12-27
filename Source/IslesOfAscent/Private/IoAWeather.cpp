@@ -1,4 +1,6 @@
 #include "IoAWeather.h"
+
+#include "IoAAudioSettings.h"
 #include "IoADayCycle.h"
 #include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -88,6 +90,11 @@ AIoAWeather::AIoAWeather()
 	Sound->bAutoActivate = false;
 	Sound->bAllowSpatialization = false;
 
+	WindAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("WindAudio"));
+	WindAudio->SetupAttachment(Root);
+	WindAudio->bAutoActivate = false;
+	WindAudio->bAllowSpatialization = false;
+
 	Bolt = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Bolt"));
 	Bolt->SetupAttachment(Root);
 	Bolt->SetUsingAbsoluteLocation(true);
@@ -166,6 +173,11 @@ void AIoAWeather::BeginPlay()
 	if (RainSound && !IsNetMode(NM_DedicatedServer))
 	{
 		Sound->SetSound(RainSound);
+	}
+	if (WindSound && !IsNetMode(NM_DedicatedServer))
+	{
+		WindAudio->SetSound(WindSound);
+		WindAudio->Play(FMath::FRandRange(0.f, 8.f));
 	}
 }
 
@@ -326,7 +338,7 @@ void AIoAWeather::UpdateLightning(float DeltaSeconds, const FVector& Camera)
 		{
 			if (USoundBase* Clip = ThunderSounds.IsValidIndex(Thunder.Index) ? ThunderSounds[Thunder.Index].Get() : nullptr)
 			{
-				UGameplayStatics::PlaySound2D(this, Clip, Thunder.Volume, Thunder.Pitch);
+				UGameplayStatics::PlaySound2D(this, Clip, Thunder.Volume * UIoAAudioSettings::Get(EIoAVolume::Rain), Thunder.Pitch);
 			}
 			Thunders.RemoveAt(i);
 		}
@@ -591,11 +603,25 @@ void AIoAWeather::UpdateSky()
 
 void AIoAWeather::UpdateSound(const FVector& Camera)
 {
+	// Under a roof the weather sounds muffled and a bit quieter.
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const bool bCovered = Pawn && IsSheltered(Pawn->GetActorLocation() + FVector(0.f, 0.f, 60.f), Pawn);
+	SoundShelter = FMath::FInterpConstantTo(SoundShelter, bCovered ? 1.f : 0.f, GetWorld()->GetDeltaSeconds(), 2.f);
+	const float Cutoff = FMath::Lerp(20000.f, 1800.f, SoundShelter);
+	if (WindSound)
+	{
+		const float Force = FMath::Clamp(WindStrength / FMath::Max(1.f, RainWind.Y), 0.f, 1.f);
+		WindAudio->SetVolumeMultiplier(WindVolume * UIoAAudioSettings::Get(EIoAVolume::Wind) * Force * FMath::Lerp(1.f, 0.5f, SoundShelter));
+		WindAudio->SetPitchMultiplier(FMath::Lerp(0.92f, 1.08f, Force));
+		WindAudio->SetLowPassFilterEnabled(SoundShelter > 0.01f);
+		WindAudio->SetLowPassFilterFrequency(Cutoff);
+	}
 	if (!RainSound)
 	{
 		return;
 	}
-	const float Volume = RainVolume * FMath::SmoothStep(0.f, 1.f, RainAmount);
+	const float Volume = RainVolume * UIoAAudioSettings::Get(EIoAVolume::Rain) * FMath::SmoothStep(0.f, 1.f, RainAmount);
 	if (Volume <= 0.001f)
 	{
 		if (Sound->IsPlaying())
@@ -608,12 +634,7 @@ void AIoAWeather::UpdateSound(const FVector& Camera)
 	{
 		Sound->Play(FMath::FRandRange(0.f, 8.f));
 	}
-	// Under a roof the rain sounds muffled and a bit quieter.
-	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-	const bool bCovered = Pawn && IsSheltered(Pawn->GetActorLocation() + FVector(0.f, 0.f, 60.f), Pawn);
-	SoundShelter = FMath::FInterpConstantTo(SoundShelter, bCovered ? 1.f : 0.f, GetWorld()->GetDeltaSeconds(), 2.f);
 	Sound->SetVolumeMultiplier(Volume * FMath::Lerp(1.f, 0.6f, SoundShelter));
 	Sound->SetLowPassFilterEnabled(SoundShelter > 0.01f);
-	Sound->SetLowPassFilterFrequency(FMath::Lerp(20000.f, 1800.f, SoundShelter));
+	Sound->SetLowPassFilterFrequency(Cutoff);
 }

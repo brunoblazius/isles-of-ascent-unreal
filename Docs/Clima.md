@@ -26,7 +26,7 @@
 - Vento: `ClearWind`, `RainWind` (cm/s).
 - Gotas: `MaxDrops` (2400), `DropRadius` (15 m), `DropHeight`, `FallSpeed`, `DropSize`.
 - Céu: `RainSunScale` (0,12), `RainSkyLightScale` (0,85), `RainFogScale` (4), `RainCloudCoverage`. Usa os valores do próprio mapa quando seco; as nuvens são o material do `VolumetricCloud` (parâmetros `Cloud_GlobalCoverage` e `StormClouds`).
-- Som: `RainSound`, `RainVolume`.
+- Som: `RainSound`, `RainVolume`; `WindSound`, `WindVolume` (ver `Docs/Sons.md`).
 
 ## Detalhes técnicos
 - Gotas: um `InstancedStaticMeshComponent` com até `MaxDrops` instâncias, movidas a cada quadro (só nas máquinas com tela). Cada gota é um quad virado para a câmera e inclinado pelo vento.

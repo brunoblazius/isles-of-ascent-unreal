@@ -110,6 +110,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
 	float RainVolume = 0.8f;
 
+	/** Looping wind, louder and a little higher the harder it blows; muffled under a roof. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	TObjectPtr<USoundBase> WindSound;
+
+	/** Volume of the wind at its strongest (RainWind's upper end). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Sound")
+	float WindVolume = 0.6f;
+
 	/** Sun, sky light and fog at full rain, relative to the map's own values. */
 	UPROPERTY(EditAnywhere, Category = "Weather|Sky")
 	float RainSunScale = 0.3f;
@@ -193,6 +201,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Weather")
 	TObjectPtr<UAudioComponent> Sound;
+
+	UPROPERTY(VisibleAnywhere, Category = "Weather")
+	TObjectPtr<UAudioComponent> WindAudio;
 
 	UPROPERTY(VisibleAnywhere, Category = "Weather")
 	TObjectPtr<UInstancedStaticMeshComponent> Bolt;

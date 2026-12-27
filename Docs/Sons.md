@@ -21,6 +21,29 @@
 - Pedido usado: "One heavy blunt weapon hit on a thick animal hide, deep meaty body thud, short, close-mic, dry, game combat
   foley, no voice".
 
+## Fogueira
+- `S_Fogueira_Loop` em `Content/IoA/Audio/Fogueira`: 15 s que se repetem sem emenda, a versão 1 escolhida pelo usuário.
+  Original em `SourceArt/Audio/Fogueira/Fogueira_1.mp3`; nivelamento no `SourceArt/Audio/fogueira_sons.py`. Vale a mesma nota de licença.
+- Componente `Crackle` do `AIoACampfire`, com o som definido no `BP_Station_Fogueira`. Cada fogueira começa num ponto diferente do som.
+- `ATT_Fogo`: volume cheio até 1,2 m, sumindo nos 14 m seguintes.
+- Pedido usado (em loop, 15 s): "Small wood campfire burning steadily, soft low flame rumble with gentle irregular crackles
+  and pops, close-mic, dry outdoor recording, no wind, no birds".
+- Modelo: Meshy, em `blender/Itens/Fogueira_Bruta.blend` (3,6 milhões de triângulos); `blender/scripts/fogueira_malha.py` reduz
+  para 24 mil, passa cor e relevo para a textura, exporta o FBX e desenha o ícone.
+
+## Vento
+- `S_Vento_Loop` em `Content/IoA/Audio/Vento`: 20 s em loop, a versão 2 escolhida pelo usuário. Original em
+  `SourceArt/Audio/Vento/Vento_2.mp3`; nivelamento no `SourceArt/Audio/vento_sons.py`. Vale a mesma nota de licença.
+- `WindSound` e `WindVolume` (0,6) no ator `IoAWeather`: o volume e o tom sobem com a força do vento. Debaixo de um teto cai
+  pela metade e fica abafado, como a chuva.
+- Pedido usado (em loop, 20 s): "Gentle steady island breeze through tall grass and tree leaves, soft low airy wind with a
+  light rustle, natural outdoor ambience, no whistling, no birds, no waves".
+
+## Volumes (Configurações → Som)
+- **Geral**, **Vento** e **Chuva e trovões**, de 0 a 100%. Padrão: 100%, 60% e 100%. Valem na hora e ficam salvos por máquina
+  em `GameUserSettings.ini`, seção `[IoA.Audio]`.
+- Código: `UIoAAudioSettings`. O Geral muda o volume do jogo inteiro; os outros dois são lidos pelo `AIoAWeather`.
+
 ## Como funciona (ferramentas)
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
   Outra ferramenta só precisa da lista preenchida no seu Data Asset.

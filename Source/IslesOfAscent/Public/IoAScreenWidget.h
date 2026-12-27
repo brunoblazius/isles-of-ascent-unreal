@@ -18,7 +18,12 @@ public:
 	UFUNCTION()
 	void Run();
 
+	UFUNCTION()
+	void RunValue(float Value);
+
 	TFunction<void()> OnRun;
+
+	TFunction<void(float)> OnValue;
 };
 
 /**
@@ -51,6 +56,9 @@ protected:
 
 	/** Wires Button's click to Callback; the handler lives until the next Refresh clears Actions. */
 	void OnClick(UButton* Button, TFunction<void()> Callback);
+
+	/** Runs Change while Slider moves and Done when it is let go. */
+	void OnSlide(class USlider* Slider, TFunction<void(float)> Change, TFunction<void()> Done);
 
 	/** Runs Enter/Leave when the mouse moves onto / off Button. */
 	void OnHover(UButton* Button, TFunction<void()> Enter, TFunction<void()> Leave);
