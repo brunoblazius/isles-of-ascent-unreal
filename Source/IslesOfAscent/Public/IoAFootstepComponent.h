@@ -26,6 +26,13 @@ struct FIoAStepSounds
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps", meta = (ClampMin = 0))
 	float Volume = 1.f;
+
+	/** Second layer played with every step: what the legs brush against (grass). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps")
+	TArray<TObjectPtr<USoundBase>> Brush;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps", meta = (ClampMin = 0))
+	float BrushVolume = 1.f;
 };
 
 /** Footstep sounds by ground (physical surface) and how loud they are. */
@@ -52,6 +59,16 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps", meta = (ClampMin = 0))
 	float RunVolume = 0.7f;
+
+	/** How much louder the foot and the brushing get at SprintSpeed than at a normal run (600 cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps", meta = (ClampMin = 0))
+	float SprintFootScale = 1.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps", meta = (ClampMin = 0))
+	float SprintBrushScale = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps", meta = (ClampMin = 601))
+	float SprintSpeed = 800.f;
 
 	/** Landing from a jump or a fall. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps", meta = (ClampMin = 0))
@@ -104,11 +121,15 @@ private:
 	bool HasLanded(FFoot& Foot, float Height, float DeltaTime) const;
 
 	EPhysicalSurface SurfaceBelow(const ACharacter& Character) const;
-	void PlayStep(const ACharacter& Character, bool bRun, float Volume, float Pitch);
+	void PlayStep(const ACharacter& Character, bool bRun, float Volume, float Pitch, float Sprint = 0.f);
+
+	/** One of Sounds, never Last again. */
+	USoundBase* PlayLayer(const TArray<TObjectPtr<USoundBase>>& Sounds, TWeakObjectPtr<USoundBase>& Last, const FVector& At, float Volume, float Pitch) const;
 
 	FFoot Feet[2];
 	float Travelled = 0.f;
 	bool bWasFalling = false;
 	bool bFresh = true;
 	TWeakObjectPtr<USoundBase> LastSound;
+	TWeakObjectPtr<USoundBase> LastBrush;
 };

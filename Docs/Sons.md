@@ -65,7 +65,11 @@
   um deles encosta no chão. Fora da tela, conta por distância. `IoA.StepLog 1` escreve cada passo no log.
 - Sons e volumes em `/Game/IoA/Audio/Passos/DA_Passos`, por tipo de chão. Só a **grama** tem som (camada `LI_Grass` do terreno,
   material físico `PM_Grama`). Areia, madeira e pedra ficam mudas de propósito.
-- Seis passos de três gravações (2, 3 e 4), cortados por `SourceArt/Audio/passos_sons.py`, com a pancada a 0,03 s do começo.
+- Cada pisada na grama junta **duas camadas** sorteadas: o pé (`S_Passo_Pe_01..11`) e a grama roçando (`S_Passo_Capim_01..11`,
+  lista `Brush`), com tom e volume um pouco diferentes. Na corrida com Shift as duas ficam mais fortes, a grama mais que o pé.
+- As camadas saem de duas caminhadas inteiras da ElevenLabs, separadas por frequência em `SourceArt/Audio/passos_camadas.py`,
+  que também monta as prévias `Passos/Previa_*.wav`. O usuário aprovou a **equilibrada** (as duas camadas com o mesmo peso).
+- Passos gerados um a um soaram artificiais e foram descartados (27/12/2026). Pendente: camada do couro e pé descalço ou calçado.
 
 ## Como funciona (ferramentas)
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.

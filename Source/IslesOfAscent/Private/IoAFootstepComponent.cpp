@@ -108,7 +108,8 @@ void UIoAFootstepComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	if (bStep)
 	{
 		Travelled = 0.f;
-		PlayStep(*Character, bRun, FMath::GetMappedRangeValueClamped(FVector2D(100.f, 500.f), FVector2D(Data->WalkVolume, Data->RunVolume), Speed), 1.f);
+		PlayStep(*Character, bRun, FMath::GetMappedRangeValueClamped(FVector2D(100.f, 500.f), FVector2D(Data->WalkVolume, Data->RunVolume), Speed), 1.f,
+			FMath::GetMappedRangeValueClamped(FVector2D(600.f, Data->SprintSpeed), FVector2D(0.f, 1.f), Speed));
 	}
 }
 
@@ -131,7 +132,27 @@ EPhysicalSurface UIoAFootstepComponent::SurfaceBelow(const ACharacter& Character
 	return Surface == SurfaceType_Default ? Data->OtherSurface.GetValue() : Surface;
 }
 
-void UIoAFootstepComponent::PlayStep(const ACharacter& Character, bool bRun, float Volume, float Pitch)
+USoundBase* UIoAFootstepComponent::PlayLayer(const TArray<TObjectPtr<USoundBase>>& Sounds, TWeakObjectPtr<USoundBase>& Last, const FVector& At, float Volume, float Pitch) const
+{
+	if (Sounds.IsEmpty() || Volume <= 0.f)
+	{
+		return nullptr;
+	}
+	int32 Pick = FMath::RandHelper(Sounds.Num());
+	if (Sounds[Pick] == Last.Get())
+	{
+		Pick = (Pick + 1) % Sounds.Num();
+	}
+	Last = Sounds[Pick];
+	if (Sounds[Pick])
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sounds[Pick], At, Volume * FMath::FRandRange(0.85f, 1.1f),
+			Pitch * FMath::FRandRange(1.f - Data->PitchVariation, 1.f + Data->PitchVariation), 0.f, Data->Attenuation);
+	}
+	return Sounds[Pick];
+}
+
+void UIoAFootstepComponent::PlayStep(const ACharacter& Character, bool bRun, float Volume, float Pitch, float Sprint)
 {
 	const EPhysicalSurface Surface = SurfaceBelow(Character);
 	const FIoAStepSounds* Sounds = Data->Surfaces.Find(Surface);
@@ -139,23 +160,13 @@ void UIoAFootstepComponent::PlayStep(const ACharacter& Character, bool bRun, flo
 	{
 		return;
 	}
-	const TArray<TObjectPtr<USoundBase>>& List = bRun && !Sounds->Run.IsEmpty() ? Sounds->Run : Sounds->Walk;
-	if (List.IsEmpty())
-	{
-		return;
-	}
-	int32 Pick = FMath::RandHelper(List.Num());
-	if (List[Pick] == LastSound.Get())
-	{
-		Pick = (Pick + 1) % List.Num();
-	}
-	LastSound = List[Pick];
 	const FVector At = Character.GetActorLocation() - FVector(0.f, 0.f, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-	UGameplayStatics::PlaySoundAtLocation(this, List[Pick], At, Volume * Sounds->Volume,
-		Pitch * FMath::FRandRange(1.f - Data->PitchVariation, 1.f + Data->PitchVariation), 0.f, Data->Attenuation);
+	const USoundBase* Foot = PlayLayer(bRun && !Sounds->Run.IsEmpty() ? Sounds->Run : Sounds->Walk, LastSound, At,
+		Volume * Sounds->Volume * FMath::Lerp(1.f, Data->SprintFootScale, Sprint), Pitch);
+	const USoundBase* Brushed = PlayLayer(Sounds->Brush, LastBrush, At, Volume * Sounds->BrushVolume * FMath::Lerp(1.f, Data->SprintBrushScale, Sprint), Pitch);
 	if (CVarStepLog.GetValueOnGameThread() > 0)
 	{
-		UE_LOG(LogTemp, Display, TEXT("IoAStep %s t=%.2f surface=%d run=%d vol=%.2f seen=%d %s"), *Character.GetName(), GetWorld()->GetTimeSeconds(),
-			static_cast<int32>(Surface), bRun ? 1 : 0, Volume, Body->WasRecentlyRendered(0.2f) ? 1 : 0, *GetNameSafe(List[Pick]));
+		UE_LOG(LogTemp, Display, TEXT("IoAStep %s t=%.2f surface=%d run=%d vol=%.2f sprint=%.2f seen=%d %s %s"), *Character.GetName(), GetWorld()->GetTimeSeconds(),
+			static_cast<int32>(Surface), bRun ? 1 : 0, Volume, Sprint, Body->WasRecentlyRendered(0.2f) ? 1 : 0, *GetNameSafe(Foot), *GetNameSafe(Brushed));
 	}
 }

@@ -107,9 +107,17 @@ void UIoAInventoryComponent::BeginPlay()
 		// Heard on every machine: each one adds its own to every character.
 		if (GetNetMode() != NM_DedicatedServer)
 		{
-			UIoAFootstepComponent* Steps = NewObject<UIoAFootstepComponent>(GetOwner());
+			UIoAFootstepComponent* Steps = GetOwner()->FindComponentByClass<UIoAFootstepComponent>();
+			const bool bNew = !Steps;
+			if (bNew)
+			{
+				Steps = NewObject<UIoAFootstepComponent>(GetOwner());
+			}
 			Steps->Body = Body;
-			Steps->RegisterComponent();
+			if (bNew)
+			{
+				Steps->RegisterComponent();
+			}
 		}
 	}
 	ApplyClothing();
