@@ -11,7 +11,18 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "IoABoatData.h"
+#include "IoACraftingStation.h"
+#include "IoADroppedItem.h"
+#include "IoAHitShake.h"
+#include "IoAStorageComponent.h"
+#include "IoATannery.h"
+#include "Kismet/GameplayStatics.h"
+#include "LandscapeProxy.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Sound/SoundBase.h"
 #include "IoAInventoryComponent.h"
 #include "IoAPlaceableData.h"
 #include "IoARecipeData.h"
@@ -25,6 +36,13 @@ namespace
 {
 	/** How many times faster than it speeds up a boat stops with its anchor down. */
 	constexpr float AnchorBrake = 3.f;
+
+	/** Seconds a boat takes to go down, and how fast it gathers way (cm/s2, halved). */
+	constexpr float SinkSeconds = 10.f;
+	constexpr float SinkPull = 14.f;
+	/** Hammer blows a whole repair takes at most. */
+	constexpr int32 RepairBlows = 10;
+	constexpr EPhysicalSurface RockSurface = SurfaceType4;
 
 	/** The ocean of this world (the first one found), remembered per world. */
 	const UWaterBodyComponent* FindOcean(const UWorld* World)
@@ -307,6 +325,8 @@ void AIoABoat::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetime
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIoABoat, Pilot);
 	DOREPLIFETIME(AIoABoat, Net);
+	DOREPLIFETIME(AIoABoat, HullDamage);
+	DOREPLIFETIME(AIoABoat, bSinking);
 }
 
 float AIoABoat::DistanceTo(const FVector& Location) const
@@ -355,7 +375,7 @@ bool AIoABoat::IsLocallyPiloted() const
 
 bool AIoABoat::Board(ACharacter* Who)
 {
-	if (!Who || (Pilot && Pilot != Who))
+	if (!Who || bSinking || (Pilot && Pilot != Who))
 	{
 		return false;
 	}
@@ -405,6 +425,23 @@ void AIoABoat::ReceiveState(const FIoABoatState& InState)
 	if (FVector2D::Distance(InState.Position, Net.Position) > Top + 200.f)
 	{
 		return;
+	}
+	// It slows down little by little by itself: stopping dead means something was in the way. Rock breaks the hull.
+	if (const float Before = FMath::Abs(Net.Speed); Before - FMath::Abs(InState.Speed) > 100.f && FMath::Abs(InState.Speed) < 60.f)
+	{
+		const FVector2D Dir = Heading(InState.Yaw) * FMath::Sign(Net.Speed);
+		for (const float Ahead : { 0.f, 30.f, 60.f })
+		{
+			bool bRock = false;
+			if (!IsDeepEnough(InState.Position + Dir * (HalfSize.X + Ahead), &bRock))
+			{
+				if (bRock)
+				{
+					HitRock(Before);
+				}
+				break;
+			}
+		}
 	}
 	Net = InState;
 	Net.Speed = FMath::Clamp(Net.Speed, -Top, Top);
@@ -461,7 +498,197 @@ void AIoABoat::SeatPilot(ACharacter* Who, bool bSeat)
 	}
 }
 
-bool AIoABoat::IsDeepEnough(const FVector2D& At) const
+bool AIoABoat::IsAboard(const ACharacter* Who) const
+{
+	const UCharacterMovementComponent* Move = Who ? Who->GetCharacterMovement() : nullptr;
+	const UPrimitiveComponent* Base = Move ? Cast<UPrimitiveComponent>(Move->GetMovementBaseObject()) : nullptr;
+	return Who && (Who == Pilot || (Base && Under(Base->GetOwner()) == this));
+}
+
+void AIoABoat::NoticeAboard(const FText& Message) const
+{
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		UIoAInventoryComponent* Inv = IsAboard(*It) ? It->FindComponentByClass<UIoAInventoryComponent>() : nullptr;
+		if (Inv && It->IsPlayerControlled())
+		{
+			Inv->SendNotice(Message);
+		}
+	}
+}
+
+void AIoABoat::GetRepairStep(float& OutShare, int32& OutCost) const
+{
+	const UIoABoatData* Data = GetBoatData();
+	const int32 Units = FMath::Max(1, Data ? Data->RepairUnits + Data->RepairUnitsPerSquare * GetSquares() : 1);
+	OutCost = FMath::DivideAndRoundUp(Units, RepairBlows);
+	OutShare = float(OutCost) / Units;
+}
+
+void AIoABoat::DamageHull(float Share)
+{
+	if (!HasAuthority() || bSinking || !IsUsable())
+	{
+		return;
+	}
+	const float Before = HullDamage;
+	HullDamage = FMath::Clamp(HullDamage + Share, 0.f, 1.f);
+	if (Share < 0.f && HullDamage < 0.001f)
+	{
+		HullDamage = 0.f;
+	}
+	if (HullDamage >= 1.f)
+	{
+		Sink();
+	}
+	else if (Before < 0.75f && HullDamage >= 0.75f)
+	{
+		NoticeAboard(FText::FromString(TEXT("O casco está quase abrindo! Conserte com o martelo")));
+	}
+}
+
+void AIoABoat::HitRock(float Speed)
+{
+	const UIoABoatData* Data = GetBoatData();
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!HasAuthority() || !Data || bSinking || Now - LastRockTime < 1.f || Speed <= Data->SafeBumpSpeed)
+	{
+		return;
+	}
+	LastRockTime = Now;
+	const float Hard = FMath::Clamp((Speed - Data->SafeBumpSpeed) / FMath::Max(1.f, MaxSpeed - Data->SafeBumpSpeed), 0.f, 1.f);
+	const float Share = FMath::Max(0.02f, Data->RockDamage * Hard);
+	Multicast_HullSound(GetActorLocation() + GetActorForwardVector() * HalfSize.X, true);
+	NoticeAboard(FText::Format(FText::FromString(TEXT("O casco bateu na pedra: -{0}%")), FMath::RoundToInt(Share * 100.f)));
+	DamageHull(Share);
+}
+
+void AIoABoat::WeatherHull(float DeltaSeconds)
+{
+	const AIoAWeather* Weather = AIoAWeather::Get(this);
+	const UIoABoatData* Data = GetBoatData();
+	// Once the storm is at its height; the shore is a shelter.
+	if (!Weather || !Data || !Weather->IsStorming() || Weather->GetRainAmount() < 0.8f)
+	{
+		OpenSeaTimer = 0.f;
+		return;
+	}
+	if ((OpenSeaTimer -= DeltaSeconds) <= 0.f)
+	{
+		OpenSeaTimer = 3.f;
+		const bool bWas = bOpenSea;
+		bOpenSea = Weather->IsOpenSea(Local.Position);
+		if (bOpenSea && !bWas)
+		{
+			NoticeAboard(FText::FromString(TEXT("As ondas estão quebrando o casco: volte para perto da praia")));
+		}
+	}
+	if (bOpenSea)
+	{
+		DamageHull(DeltaSeconds / FMath::Max(1.f, Data->StormSeconds + Data->StormSecondsPerSquare * GetSquares()));
+	}
+}
+
+void AIoABoat::Sink()
+{
+	NoticeAboard(FText::Format(FText::FromString(HasMasculineName() ? TEXT("O {0} afundou! A carga está boiando") : TEXT("A {0} afundou! A carga está boiando")), GetDisplayName()));
+	Leave();
+	bSinking = true;
+	OnRep_Sinking();
+	SpillCargo();
+	ForceNetUpdate();
+}
+
+void AIoABoat::SpillCargo()
+{
+	TArray<FIoAItemStack> Cargo = GetItems();
+	SetItems({});
+	TArray<AActor*> Aboard;
+	GetAttachedActors(Aboard, true, true);
+	for (AActor* Actor : Aboard)
+	{
+		if (AIoADroppedItem* Drop = Cast<AIoADroppedItem>(Actor))
+		{
+			Drop->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);  // it finds the water by itself
+		}
+		else if (AIoAChest* Chest = Cast<AIoAChest>(Actor))
+		{
+			Cargo.Append(Chest->GetItems());
+			Chest->SetItems({});
+		}
+		else if (AIoACraftingStation* Station = Cast<AIoACraftingStation>(Actor); Station && Station->Storage)
+		{
+			Cargo.Append(Station->Storage->GetItems());
+			Station->Storage->SetItems({});
+			if (AIoATannery* Tannery = Cast<AIoATannery>(Station); Tannery && Tannery->GetCuring() > 0)
+			{
+				if (Tannery->RawHide)
+				{
+					Cargo.Add({Tannery->RawHide, Tannery->GetCuring() * Tannery->RawPerBatch, 0.f});
+				}
+				if (Tannery->Fuel && Tannery->FuelPerBatch > 0)
+				{
+					Cargo.Add({Tannery->Fuel, Tannery->GetCuring() * Tannery->FuelPerBatch, 0.f});
+				}
+				Tannery->TakeHidesBack();
+			}
+		}
+	}
+	// Spread in a spiral over the place it went down.
+	float Sea = GetActorLocation().Z;
+	WaterSurfaceAt(GetWorld(), GetActorLocation(), false, Sea);
+	int32 Index = 0;
+	for (const FIoAItemStack& Stack : Cargo)
+	{
+		if (Stack.Item && Stack.Count > 0)
+		{
+			const float Angle = Index * 2.4f;
+			const FVector2D At = Local.Position + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * (120.f + 95.f * FMath::Sqrt(float(Index)));
+			AIoADroppedItem::Place(GetWorld(), Stack.Item, Stack.Count, FTransform(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), FVector(At, Sea)), Stack.Wear);
+			++Index;
+		}
+	}
+}
+
+void AIoABoat::OnRep_Sinking()
+{
+	if (!bSinking)
+	{
+		return;
+	}
+	// Nobody rides it down: whoever is on deck falls into the water.
+	SetActorEnableCollision(false);
+	TArray<AActor*> Aboard;
+	GetAttachedActors(Aboard, true, true);
+	for (AActor* Actor : Aboard)
+	{
+		if (Actor->IsA<AIoABuildPiece>())
+		{
+			Actor->SetActorEnableCollision(false);
+		}
+	}
+	Multicast_HullSound_Implementation(GetActorLocation(), true);
+}
+
+void AIoABoat::Multicast_HullSound_Implementation(FVector_NetQuantize Where, bool bCrash)
+{
+	const UIoABoatData* Data = GetBoatData();
+	if (!Data || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (USoundBase* Sound = Data->HullSounds.IsEmpty() ? nullptr : Data->HullSounds[FMath::RandRange(0, Data->HullSounds.Num() - 1)].Get())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, bCrash ? 1.3f : 0.7f, (bCrash ? 0.6f : 1.1f) * FMath::FRandRange(0.95f, 1.05f));
+	}
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (bCrash && PC && PC->PlayerCameraManager && IsAboard(Cast<ACharacter>(PC->GetPawn())))
+	{
+		PC->PlayerCameraManager->StartCameraShake(UIoAHitShake::StaticClass(), 2.5f);
+	}
+}
+
+bool AIoABoat::IsDeepEnough(const FVector2D& At, bool* bOutRock) const
 {
 	float Sea = 0.f;
 	if (!WaterSurfaceAt(GetWorld(), FVector(At, 0.f), false, Sea))
@@ -469,6 +696,7 @@ bool AIoABoat::IsDeepEnough(const FVector2D& At) const
 		return true;
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(IoABoatDepth), false, this);
+	Params.bReturnPhysicalMaterial = bOutRock != nullptr;
 	TArray<AActor*> Aboard;
 	GetAttachedActors(Aboard, true, true);
 	Params.AddIgnoredActors(Aboard);
@@ -490,7 +718,14 @@ bool AIoABoat::IsDeepEnough(const FVector2D& At) const
 			Params.AddIgnoredActor(Other);
 			continue;
 		}
-		return Sea - Hit.ImpactPoint.Z >= MinDepth;
+		const bool bDeep = Sea - Hit.ImpactPoint.Z >= MinDepth;
+		if (!bDeep && bOutRock)
+		{
+			// Sand and piers only stop it. Loose rocks have no surface of their own.
+			const EPhysicalSurface Surface = Hit.PhysMaterial.IsValid() ? Hit.PhysMaterial->SurfaceType.GetValue() : SurfaceType_Default;
+			*bOutRock = Surface == RockSurface || (Surface == SurfaceType_Default && Other && !Other->IsA<ALandscapeProxy>() && !Other->IsA<AIoABuildPiece>());
+		}
+		return bDeep;
 	}
 	return true;
 }
@@ -523,12 +758,17 @@ void AIoABoat::Advance(float DeltaSeconds)
 	const FVector2D Next = Local.Position + Dir * Local.Speed * DeltaSeconds;
 	// The bow (or the stern, backing up) is what runs aground.
 	const FVector2D Front = Next + Dir * HalfSize.X * FMath::Sign(Local.Speed);
-	if (IsDeepEnough(Front))
+	bool bRock = false;
+	if (IsDeepEnough(Front, HasAuthority() ? &bRock : nullptr))
 	{
 		Local.Position = Next;
 	}
 	else
 	{
+		if (bRock)
+		{
+			HitRock(FMath::Abs(Local.Speed));
+		}
 		Local.Speed = 0.f;
 	}
 }
@@ -536,6 +776,29 @@ void AIoABoat::Advance(float DeltaSeconds)
 void AIoABoat::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	if (bSinking)
+	{
+		SinkTime += DeltaSeconds;
+		if (HasAuthority() && SinkTime > SinkSeconds)
+		{
+			TArray<AActor*> Aboard;
+			GetAttachedActors(Aboard, true, true);
+			for (AActor* Actor : Aboard)
+			{
+				if (Actor->IsA<AIoABuildPiece>())
+				{
+					Actor->Destroy();
+				}
+			}
+			Destroy();
+			return;
+		}
+	}
+	else if (HasAuthority())
+	{
+		WeatherHull(DeltaSeconds);
+	}
 
 	if (HasAuthority() && Pilot)
 	{
@@ -841,5 +1104,8 @@ void AIoABoat::Float(float DeltaSeconds)
 	FloatZ = FMath::FInterpTo(FloatZ, Height, DeltaSeconds, 3.f);
 	FloatTilt.Pitch = FMath::FInterpTo(FloatTilt.Pitch, Pitch, DeltaSeconds, 3.f);
 	FloatTilt.Roll = FMath::FInterpTo(FloatTilt.Roll, Roll, DeltaSeconds, 3.f);
-	SetActorLocationAndRotation(FVector(Local.Position, FloatZ - Draft), FRotator(FloatTilt.Pitch, Local.Yaw, FloatTilt.Roll));
+	// Going down: slowly at first, bow up and leaning over.
+	const float Down = bSinking ? SinkPull * FMath::Square(SinkTime) : 0.f;
+	const float Lean = bSinking ? FMath::Min(SinkTime / 5.f, 1.f) : 0.f;
+	SetActorLocationAndRotation(FVector(Local.Position, FloatZ - Draft - Down), FRotator(FloatTilt.Pitch + 18.f * Lean, Local.Yaw, FloatTilt.Roll + 14.f * Lean));
 }

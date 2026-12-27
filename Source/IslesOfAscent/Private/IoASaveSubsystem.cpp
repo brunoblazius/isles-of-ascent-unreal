@@ -49,7 +49,12 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		TArray<AIoABuiltBoat*> Boats;
 		for (const FTransform& Deck : Loaded->BuiltBoats)
 		{
-			Boats.Add(AIoABuiltBoat::Start(&InWorld, Deck));
+			AIoABuiltBoat* Boat = AIoABuiltBoat::Start(&InWorld, Deck);
+			if (Boat && Loaded->BuiltBoatDamage.IsValidIndex(Boats.Num()))
+			{
+				Boat->SetHullDamage(Loaded->BuiltBoatDamage[Boats.Num()]);
+			}
+			Boats.Add(Boat);
 		}
 		// Rebuild what players built; plain pieces take their mesh from the recipe in Setup.
 		for (const FIoASavedPiece& Saved : Loaded->Pieces)
@@ -70,6 +75,10 @@ void UIoASaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 					Boats[Saved.Boat]->Take(Piece, Saved.Transform);
 				}
 				Piece->Setup(Recipe);
+				if (AIoABoat* Afloat = Cast<AIoABoat>(Piece))
+				{
+					Afloat->SetHullDamage(Saved.HullDamage);
+				}
 				if (AIoAChest* Chest = Cast<AIoAChest>(Piece))
 				{
 					TArray<FIoAItemStack> Contents;
@@ -201,6 +210,11 @@ void UIoASaveSubsystem::SaveNow()
 	TArray<const AIoABuiltBoat*> Boats;
 	for (TActorIterator<AIoABuildPiece> It(World); It; ++It)
 	{
+		// A boat going down is lost; its cargo is already in the water.
+		if (const AIoABoat* Under = AIoABoat::Under(*It); Under && Under->IsSinking())
+		{
+			continue;
+		}
 		if (It->IsPlayerBuilt())
 		{
 			FIoASavedPiece& Saved = Save->Pieces.Add_GetRef({FSoftObjectPath(It->GetRecipe()), It->GetActorTransform()});
@@ -211,8 +225,13 @@ void UIoASaveSubsystem::SaveNow()
 				{
 					Saved.Boat = Boats.Add(Boat);
 					Save->BuiltBoats.Add(Boat->GetDeckTransform());
+					Save->BuiltBoatDamage.Add(Boat->GetHullDamage());
 				}
 				Saved.Transform = It->GetRootComponent()->GetRelativeTransform();
+			}
+			if (const AIoABoat* Afloat = Cast<AIoABoat>(*It))
+			{
+				Saved.HullDamage = Afloat->GetHullDamage();
 			}
 			if (const AIoAChest* Chest = Cast<AIoAChest>(*It))
 			{

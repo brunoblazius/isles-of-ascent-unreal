@@ -82,6 +82,21 @@ namespace
 		}));
 }
 
+namespace
+{
+	FAutoConsoleCommandWithWorldAndArgs GStormCommand(
+		TEXT("IoA.Storm"),
+		TEXT("IoA.Storm 1: a heavy storm now, IoA.Storm 2: warn first, IoA.Storm 0: end it (server)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AIoAWeather* Weather = AIoAWeather::Get(World);
+			if (Weather && Weather->HasAuthority())
+			{
+				Weather->SetStorm(Args.Num() == 0 || Args[0] != TEXT("0"), Args.Num() > 0 && Args[0] == TEXT("2"));
+			}
+		}));
+}
+
 AIoAWeather::AIoAWeather()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -163,6 +178,8 @@ void AIoAWeather::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIoAWeather, bRaining);
+	DOREPLIFETIME(AIoAWeather, bStorm);
+	DOREPLIFETIME(AIoAWeather, bStormComing);
 	DOREPLIFETIME(AIoAWeather, WindYawTarget);
 	DOREPLIFETIME(AIoAWeather, WindStrengthTarget);
 }
@@ -242,7 +259,7 @@ void AIoAWeather::SetUpSea()
 		SeaWaves = DuplicateObject<UGerstnerWaterWaves>(Source, *It);
 		SeaWaves->SetFlags(RF_Transient);
 		// Handed over at its highest, so whatever the water mesh remembers of its size fits every sea.
-		SeaScale = WaveScale.Y;
+		SeaScale = FMath::Max(WaveScale.Y, StormWaveScale);
 		UpdateSea(0.f);
 		It->SetWaterWaves(SeaWaves);
 		SeaScale = FMath::Lerp(WaveScale.X, WaveScale.Y, FMath::Pow(FMath::Clamp(WindStrength / FMath::Max(1.f, RainWind.Y), 0.f, 1.f), 1.5f));
@@ -270,7 +287,7 @@ void AIoAWeather::UpdateSea(float DeltaSeconds)
 		Water->SetOverrideSmoothedWorldTimeSeconds(SeaClock);
 	}
 	const float Force = FMath::Clamp(WindStrength / FMath::Max(1.f, RainWind.Y), 0.f, 1.f);
-	const float Target = FMath::Lerp(WaveScale.X, WaveScale.Y, FMath::Pow(Force, 1.5f));
+	const float Target = IsStorming() ? StormWaveScale : FMath::Lerp(WaveScale.X, WaveScale.Y, FMath::Pow(Force, 1.5f));
 	SeaScale = DeltaSeconds > 0.f ? FMath::FInterpConstantTo(SeaScale, Target, DeltaSeconds, WaveChange) : SeaScale;
 	if (!SeaWaves || FMath::Abs(SeaScale - AppliedSeaScale) < 0.002f)
 	{
@@ -333,15 +350,37 @@ void AIoAWeather::FloatSwimmers(float DeltaSeconds)
 	}
 }
 
-bool AIoAWeather::IsSeaAt(const FVector2D& At) const
+bool AIoAWeather::IsOpenSea(const FVector2D& At) const
+{
+	float Level = 0.f;
+	if (!AIoABoat::WaterSurfaceAt(GetWorld(), FVector(At, 0.f), false, Level))
+	{
+		return false;
+	}
+	constexpr int32 Spokes = 8;
+	for (const float Radius : { OpenSeaRadius * 0.35f, OpenSeaRadius * 0.7f, OpenSeaRadius })
+	{
+		for (int32 Spoke = 0; Spoke < Spokes; ++Spoke)
+		{
+			const float Angle = Spoke * UE_TWO_PI / Spokes;
+			if (!IsSeaAt(At + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius, Level))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+bool AIoAWeather::IsSeaAt(const FVector2D& At, float Level) const
 {
 	// Piers, trees and boats stand over the ground: the lowest thing hit is the ground itself.
 	TArray<FHitResult> Hits;
-	GetWorld()->LineTraceMultiByObjectType(Hits, FVector(At, 12000.f), FVector(At, SeaLevel - 60.f), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(IoAShore), false));
+	GetWorld()->LineTraceMultiByObjectType(Hits, FVector(At, 12000.f), FVector(At, Level - 60.f), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(IoAShore), false));
 	for (const FHitResult& Hit : Hits)
 	{
 		const AActor* What = Hit.GetActor();
-		if (Hit.ImpactPoint.Z > SeaLevel - 50.f && What && !What->IsA<AWaterBody>() && !What->IsA<AIoABuildPiece>())
+		if (Hit.ImpactPoint.Z > Level - 50.f && What && !What->IsA<AWaterBody>() && !What->IsA<AIoABuildPiece>())
 		{
 			return false;
 		}
@@ -406,12 +445,34 @@ void AIoAWeather::SetRaining(bool bRain)
 		return;
 	}
 	bRaining = bRain;
+	bStorm = bRain && bStormComing;
+	bStormComing = false;
+	bNextDrawn = false;
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FVector2D& Range = bRain ? RainDuration : ClearDuration;
 	NextChangeTime = Now + FMath::FRandRange(Range.X, Range.Y);
-	const FVector2D& Wind = bRain ? RainWind : ClearWind;
+	const FVector2D& Wind = WindRange();
 	WindStrengthTarget = FMath::FRandRange(Wind.X, Wind.Y);
 	ForceNetUpdate();
+}
+
+void AIoAWeather::SetStorm(bool bInStorm, bool bWarnFirst)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	if (bInStorm && bWarnFirst)
+	{
+		SetRaining(false);
+		NextChangeTime = GetWorld()->GetTimeSeconds() + StormWarning;
+		bNextDrawn = true;
+	}
+	bStormComing = bInStorm;
+	if (!bWarnFirst)
+	{
+		SetRaining(bInStorm);
+	}
 }
 
 void AIoAWeather::StrikeLightning()
@@ -566,13 +627,19 @@ void AIoAWeather::UpdateLightning(float DeltaSeconds, const FVector& Camera)
 
 void AIoAWeather::ServerCycle(float Now)
 {
+	if (!bRaining && !bNextDrawn && Now >= NextChangeTime - StormWarning)
+	{
+		bNextDrawn = true;
+		bStormComing = FMath::FRand() < StormChance;
+		ForceNetUpdate();
+	}
 	if (Now >= NextChangeTime)
 	{
 		SetRaining(!bRaining);
 	}
 	if (Now >= NextLightningTime)
 	{
-		NextLightningTime = Now + FMath::FRandRange(LightningInterval.X, LightningInterval.Y);
+		NextLightningTime = Now + FMath::FRandRange(LightningInterval.X, LightningInterval.Y) * (IsStorming() ? 0.4f : 1.f);
 		if (bRaining && RainAmount >= LightningMinRain)
 		{
 			StrikeLightning();
@@ -582,7 +649,7 @@ void AIoAWeather::ServerCycle(float Now)
 	{
 		NextWindTime = Now + FMath::FRandRange(25.f, 50.f);
 		WindYawTarget = FRotator::NormalizeAxis(WindYawTarget + FMath::FRandRange(-45.f, 45.f));
-		const FVector2D& Wind = bRaining ? RainWind : ClearWind;
+		const FVector2D& Wind = WindRange();
 		WindStrengthTarget = FMath::FRandRange(Wind.X, Wind.Y);
 	}
 }
@@ -597,6 +664,7 @@ void AIoAWeather::Tick(float DeltaSeconds)
 	}
 
 	RainAmount = FMath::FInterpConstantTo(RainAmount, bRaining ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(FadeTime, 0.1f));
+	StormAmount = FMath::FInterpConstantTo(StormAmount, IsStorming() ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(FadeTime, 0.1f));
 	WindYaw = FMath::FixedTurn(WindYaw, WindYawTarget, 4.f * DeltaSeconds);
 	WindStrength = FMath::FInterpConstantTo(WindStrength, WindStrengthTarget, DeltaSeconds, 30.f);
 	UpdateSea(DeltaSeconds);
@@ -773,20 +841,23 @@ void AIoAWeather::UpdateSky()
 	const AIoADayCycle* Day = AIoADayCycle::Get(this);
 	const float Night = Day ? Day->GetNightAmount() : 0.f;
 	const float SunNow = Day ? Day->GetLightIntensity(BaseSun) : BaseSun;
-	if (FMath::Abs(A - AppliedSkyAmount) < 0.002f && FMath::Abs(Night - AppliedNight) < 0.002f && FMath::Abs(SunNow - AppliedSun) < 0.002f)
+	if (FMath::Abs(A - AppliedSkyAmount) < 0.002f && FMath::Abs(Night - AppliedNight) < 0.002f && FMath::Abs(SunNow - AppliedSun) < 0.002f
+		&& FMath::Abs(StormAmount - AppliedStorm) < 0.002f)
 	{
 		return;
 	}
 	AppliedSkyAmount = A;
 	AppliedNight = Night;
 	AppliedSun = SunNow;
+	AppliedStorm = StormAmount;
+	const float StormLight = FMath::Lerp(1.f, StormLightScale, FMath::SmoothStep(0.f, 1.f, StormAmount));
 	if (Sun.IsValid())
 	{
-		Sun->SetIntensity(SunNow * FMath::Lerp(1.f, RainSunScale, A));
+		Sun->SetIntensity(SunNow * FMath::Lerp(1.f, RainSunScale, A) * StormLight);
 	}
 	if (SkyLight.IsValid())
 	{
-		SkyLight->SetIntensity(BaseSkyLight * FMath::Lerp(1.f, Day ? Day->NightSkyLightScale : 1.f, Night) * FMath::Lerp(1.f, RainSkyLightScale, A) * (1.f + FlashSkyLight * AppliedFlash));
+		SkyLight->SetIntensity(BaseSkyLight * FMath::Lerp(1.f, Day ? Day->NightSkyLightScale : 1.f, Night) * FMath::Lerp(1.f, RainSkyLightScale, A) * StormLight * (1.f + FlashSkyLight * AppliedFlash));
 	}
 	if (Fog.IsValid())
 	{

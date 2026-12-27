@@ -56,6 +56,7 @@ public:
 	virtual FText GetDisplayName() const override { return FText::FromString(TEXT("Barco")); }
 	virtual int32 GetCapacity() const override { return 0; }
 	virtual bool IsUsable() const override { return Cells.Num() > 0; }
+	virtual int32 GetSquares() const override { return Cells.Num(); }
 	virtual bool IsHelmNear(const FVector& Location) const override;
 	virtual FVector GetBoardSpot(const ACharacter* Who) const override;
 	virtual bool IsAnchored() const override { return bAnchored; }

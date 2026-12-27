@@ -94,6 +94,33 @@ public:
 	/** Server: puts Who on the deck of such a boat. */
 	void ClimbAboard(ACharacter* Who);
 
+	/** Share of the hull that is broken: 0 = sound, 1 = it sinks. */
+	UFUNCTION(BlueprintPure, Category = "Boat")
+	float GetHullDamage() const { return HullDamage; }
+
+	UFUNCTION(BlueprintPure, Category = "Boat")
+	bool IsSinking() const { return bSinking; }
+
+	/** Server: breaks (or mends, below 0) this share of the hull; it sinks when nothing is left. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Boat")
+	void DamageHull(float Share);
+
+	/** Server (loading a world). */
+	void SetHullDamage(float Share) { HullDamage = FMath::Clamp(Share, 0.f, 0.99f); }
+
+	/** One hammer blow: how much of the hull it mends and how many materials it takes. */
+	void GetRepairStep(float& OutShare, int32& OutCost) const;
+
+	/** Hull squares of a built boat (0 = any other boat). */
+	virtual int32 GetSquares() const { return 0; }
+
+	/** Everyone: the hull knocked by a rock (which also shakes whoever is aboard) or by the hammer. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_HullSound(FVector_NetQuantize Where, bool bCrash);
+
+	/** Whether Who stands on it or sails it. */
+	bool IsAboard(const ACharacter* Who) const;
+
 	/** Server: the pilot lets go and stands on the deck. */
 	void Leave();
 
@@ -232,8 +259,35 @@ private:
 	/** The pilot's machine: paddles with the pilot's movement keys. */
 	void Steer(float DeltaSeconds);
 
-	/** True if the water at this spot is deep enough to float. */
-	bool IsDeepEnough(const FVector2D& At) const;
+	/** True if the water at this spot is deep enough to float; otherwise bOutRock says if rock is in the way. */
+	bool IsDeepEnough(const FVector2D& At, bool* bOutRock = nullptr) const;
+
+	/** Server: it ran into rock at this speed. */
+	void HitRock(float Speed);
+
+	/** Server: what a heavy storm does to the hull. */
+	void WeatherHull(float DeltaSeconds);
+
+	/** Server: it goes down for good; everything stored on board is left floating. */
+	void Sink();
+	void SpillCargo();
+
+	/** Server: tells everyone aboard. */
+	void NoticeAboard(const FText& Message) const;
+
+	UFUNCTION()
+	void OnRep_Sinking();
+
+	UPROPERTY(Replicated)
+	float HullDamage = 0.f;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Sinking)
+	bool bSinking = false;
+
+	float SinkTime = 0.f;
+	float LastRockTime = -10.f;
+	float OpenSeaTimer = 0.f;
+	bool bOpenSea = false;
 
 	/** Turns and moves Local, stopping where the water gets too shallow. */
 	void Advance(float DeltaSeconds);

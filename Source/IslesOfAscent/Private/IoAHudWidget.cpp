@@ -15,6 +15,8 @@
 #include "IoACraftingStation.h"
 #include "IoADoor.h"
 #include "IoABed.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "IoABoat.h"
 #include "IoABuiltBoat.h"
 #include "IoAAnimal.h"
@@ -162,6 +164,10 @@ void UIoAHudWidget::BuildTree()
 	Bar(TEXT("Calor"), FLinearColor(0.95f, 0.7f, 0.15f, 1.f), WarmthOut);
 	WarmthBar = WarmthOut;
 	BreathRow = Bar(TEXT("Ar"), FLinearColor(0.2f, 0.55f, 0.95f, 1.f), BreathOut);
+	UProgressBar* HullOut = nullptr;
+	HullRow = Bar(TEXT("Casco"), FLinearColor(0.5f, 0.3f, 0.14f, 1.f), HullOut);
+	HullBar = HullOut;
+	HullRow->SetVisibility(ESlateVisibility::Collapsed);
 	HealthBar = HealthOut;
 	BreathBar = BreathOut;
 	BreathRow->SetVisibility(ESlateVisibility::Collapsed);
@@ -310,6 +316,29 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		BreathRow->SetVisibility(bShowBreath ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
+	if (HullRow)
+	{
+		const UIoAInventoryComponent* Bag = Inventory.Get();
+		const ACharacter* Character = Cast<ACharacter>(GetOwningPlayerPawn());
+		const AIoABoat* Boat = Bag ? Bag->PilotedBoat() : nullptr;
+		if (!Boat && Character && Character->GetCharacterMovement())
+		{
+			const UPrimitiveComponent* Base = Cast<UPrimitiveComponent>(Character->GetCharacterMovement()->GetMovementBaseObject());
+			Boat = Base ? AIoABoat::Under(Base->GetOwner()) : nullptr;
+		}
+		if (!Boat && Bag)
+		{
+			Boat = Bag->BoatToRepair();
+		}
+		const bool bShow = Boat && Boat->GetHullDamage() > 0.f;
+		if (bShow)
+		{
+			HullBar->SetPercent(1.f - Boat->GetHullDamage());
+			HullBar->SetFillColorAndOpacity(Boat->GetHullDamage() >= 0.75f ? FLinearColor(0.9f, 0.15f, 0.08f, 1.f) : FLinearColor(0.5f, 0.3f, 0.14f, 1.f));
+		}
+		HullRow->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
 	RefreshWind(!bPanelOpen && Inventory.IsValid() ? Inventory->PilotedBoat() : nullptr);
 	if (const AIoADayCycle* Day = ClockText ? AIoADayCycle::Get(this) : nullptr)
 	{
@@ -321,7 +350,13 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		const AIoAWeather* Weather = AIoAWeather::Get(this);
 		const APawn* Pawn = GetOwningPlayerPawn();
-		if (Weather && Pawn && Weather->IsRaining() && Weather->GetRainAmount() > 0.2f)
+		if (Weather && (Weather->IsStormComing() || Weather->IsStorming()))
+		{
+			WeatherText->SetText(FText::FromString(Weather->IsStorming() ? TEXT("Tempestade forte! Alto-mar quebra o casco") : TEXT("Tempestade forte chegando: leve o barco para perto da praia")));
+			WeatherText->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.35f, 0.25f, 1.f)));
+			WeatherText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else if (Weather && Pawn && Weather->IsRaining() && Weather->GetRainAmount() > 0.2f)
 		{
 			const bool bCovered = Weather->IsSheltered(Pawn->GetActorLocation() + FVector(0.f, 0.f, 60.f), Pawn);
 			WeatherText->SetText(FText::FromString(bCovered ? TEXT("Abrigado da chuva") : TEXT("Chovendo")));
@@ -370,6 +405,21 @@ void UIoAHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		PromptKey->SetText(FText::FromString(TEXT("Clique")));
 		PromptText->SetText(Text);
 		PromptText->SetColorAndOpacity(FSlateColor(bOk ? IoAUI::Text : IoAUI::TextDim));
+		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	if (const AIoABoat* Broken = Inv && !bPanelOpen ? Inv->BoatToRepair() : nullptr)
+	{
+		float Share = 0.f;
+		int32 Cost = 1;
+		Broken->GetRepairStep(Share, Cost);
+		const UIoAItemData* Material = Inv->RepairMaterialFor(Broken);
+		PromptKey->SetText(FText::FromString(TEXT("Clique")));
+		PromptText->SetText(Material
+			? FText::Format(FText::FromString(TEXT("Consertar o casco: {0}%   (gasta {1} {2})")), FMath::RoundToInt((1.f - Broken->GetHullDamage()) * 100.f), Cost, IoAUI::ItemName(Material))
+			: FText::Format(FText::FromString(TEXT("Casco: {0}%   (precisa de {1} Madeira ou Tábua)")), FMath::RoundToInt((1.f - Broken->GetHullDamage()) * 100.f), Cost));
+		PromptText->SetColorAndOpacity(FSlateColor(Material ? IoAUI::Text : IoAUI::TextDim));
 		Prompt->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
 	}

@@ -164,6 +164,36 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	bool bMasculineName = false;
 
+	/** Seconds the hull lasts out at sea in a heavy storm, and how many more each hull square of a built boat adds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull", meta = (ClampMin = 1))
+	float StormSeconds = 300.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull", meta = (ClampMin = 0))
+	float StormSecondsPerSquare = 0.f;
+
+	/** Share of the hull lost by running into rock at top speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull", meta = (ClampMin = 0, ClampMax = 1))
+	float RockDamage = 0.25f;
+
+	/** Running into rock slower than this does nothing (cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull", meta = (ClampMin = 0))
+	float SafeBumpSpeed = 150.f;
+
+	/** What mends the hull with the hammer (any of them, the first one in the bag is used). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull")
+	TArray<TObjectPtr<class UIoAItemData>> RepairMaterials;
+
+	/** How many of them a whole repair takes, and how many more per hull square of a built boat. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull", meta = (ClampMin = 1))
+	int32 RepairUnits = 6;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull", meta = (ClampMin = 0))
+	int32 RepairUnitsPerSquare = 0;
+
+	/** Heard when it runs into rock (low) and when it is hammered (one of them). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hull")
+	TArray<TObjectPtr<class USoundBase>> HullSounds;
+
 	/** Recipe that turns this boat, on the water, into the next one (hammer in hand, E). Its placeable is the new boat. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boat")
 	TObjectPtr<UIoARecipeData> UpgradeTo = nullptr;

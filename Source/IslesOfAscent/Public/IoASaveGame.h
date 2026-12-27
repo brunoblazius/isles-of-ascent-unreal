@@ -106,6 +106,10 @@ struct FIoASavedPiece
 	/** Index in BuiltBoats of the boat it is on (Transform is then on that boat's deck grid); -1 = on land. */
 	UPROPERTY()
 	int32 Boat = INDEX_NONE;
+
+	/** Share of a boat's hull that is broken (0 = sound, and older saves). */
+	UPROPERTY()
+	float HullDamage = 0.f;
 };
 
 /** A stack lying on the ground. */
@@ -156,6 +160,10 @@ public:
 	/** Where the deck grid of each boat put together from pieces is (older saves have none). */
 	UPROPERTY()
 	TArray<FTransform> BuiltBoats;
+
+	/** Share of each one's hull that is broken, same indices (missing in older saves: sound). */
+	UPROPERTY()
+	TArray<float> BuiltBoatDamage;
 
 	UPROPERTY()
 	TArray<FIoASavedHarvest> Harvested;

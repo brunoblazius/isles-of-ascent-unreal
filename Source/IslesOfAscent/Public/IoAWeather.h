@@ -44,6 +44,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weather")
 	bool IsRaining() const { return bRaining; }
 
+	/** A heavy storm is blowing: giant waves that break boats out at sea. */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	bool IsStorming() const { return bStorm && bRaining; }
+
+	/** A heavy storm starts within StormWarning seconds. */
+	UFUNCTION(BlueprintPure, Category = "Weather")
+	bool IsStormComing() const { return bStormComing; }
+
+	/** Nothing but sea around At, as far as OpenSeaRadius: where a storm damages boats. */
+	bool IsOpenSea(const FVector2D& At) const;
+
 	/** Horizontal wind in cm/s (direction and strength). */
 	UFUNCTION(BlueprintPure, Category = "Weather")
 	FVector GetWind() const;
@@ -67,6 +78,9 @@ public:
 	/** Server: start or stop the rain now; the cycle carries on from there. */
 	void SetRaining(bool bRain);
 
+	/** Server: a heavy storm now, or after its warning; false ends it. */
+	void SetStorm(bool bInStorm, bool bWarnFirst = false);
+
 	/** Server: a lightning strike now, somewhere around the island. */
 	void StrikeLightning();
 
@@ -77,6 +91,30 @@ public:
 	/** Seconds each rain lasts (random in range). */
 	UPROPERTY(EditAnywhere, Category = "Weather|Cycle")
 	FVector2D RainDuration = FVector2D(120.f, 300.f);
+
+	/** Share of the rains that are heavy storms. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Storm", meta = (ClampMin = 0, ClampMax = 1))
+	float StormChance = 0.2f;
+
+	/** Seconds players are warned before a heavy storm. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Storm")
+	float StormWarning = 60.f;
+
+	/** Wind strength in a heavy storm (cm/s). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Storm")
+	FVector2D StormWind = FVector2D(750.f, 950.f);
+
+	/** Height of the waves in a heavy storm (see WaveScale). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Storm")
+	float StormWaveScale = 3.8f;
+
+	/** Sun and sky light in a heavy storm, relative to plain rain. */
+	UPROPERTY(EditAnywhere, Category = "Weather|Storm")
+	float StormLightScale = 0.55f;
+
+	/** Distance from any land at which boats are out at sea (cm). */
+	UPROPERTY(EditAnywhere, Category = "Weather|Storm")
+	float OpenSeaRadius = 6000.f;
 
 	/** Seconds the rain takes to build up or die down. */
 	UPROPERTY(EditAnywhere, Category = "Weather|Cycle")
@@ -208,6 +246,10 @@ protected:
 
 private:
 	void ServerCycle(float Now);
+	/** The wind's range in the weather there is now. */
+	const FVector2D& WindRange() const { return IsStorming() ? StormWind : bRaining ? RainWind : ClearWind; }
+	/** Whether the ground at At is under water of this level. */
+	bool IsSeaAt(const FVector2D& At, float Level) const;
 
 	/** Everyone: the strike's flash, bolt and thunder. Yaw and Distance are from the island's middle (this actor). */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -229,12 +271,21 @@ private:
 	/** Measures ShoreDistance a few traces at a time. */
 	void SampleShore(const FVector& Around);
 	/** Whether the ground there (whatever stands on it) is below the sea. */
-	bool IsSeaAt(const FVector2D& At) const;
+	bool IsSeaAt(const FVector2D& At) const { return IsSeaAt(At, SeaLevel); }
 	float FloorAt(const FVector& Point, const FVector& Camera);
 	void RespawnDrop(int32 Index, const FVector& Camera, bool bAnywhere);
 
 	UPROPERTY(Replicated)
 	bool bRaining = false;
+
+	UPROPERTY(Replicated)
+	bool bStorm = false;
+
+	UPROPERTY(Replicated)
+	bool bStormComing = false;
+
+	/** Server: the next rain has been drawn already (storm or not). */
+	bool bNextDrawn = false;
 
 	/** Wind the server is steering towards; every machine eases its own copy to it. */
 	UPROPERTY(Replicated)
@@ -285,6 +336,9 @@ private:
 	FLinearColor BaseLightningColor = FLinearColor::Black;
 
 	float RainAmount = 0.f;
+	/** 0 = plain weather, 1 = heavy storm, eased like RainAmount. */
+	float StormAmount = 0.f;
+	float AppliedStorm = -1.f;
 	float AppliedSkyAmount = -1.f;
 	float AppliedNight = -1.f;
 	float AppliedSun = -1.f;

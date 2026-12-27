@@ -54,7 +54,7 @@ O primeiro modelo (`Veleiro_Pequeno.blend`) saiu do jogo; os scripts `veleiro_ve
 2. ~~Classe base de barco com dados por barco.~~ Feito em 16/12/2026 (`UIoABoatData`).
 3. ~~Baú de bordo~~ (16/12/2026); falta vento (veleiros), dano e afundamento.
 4. Barcos novos, um por vez, na ordem da tabela. ~~Canoa~~ (17/12/2026). ~~Veleiro pequeno~~ (25/12/2026). ~~Barco montado em peças~~ (26/12/2026, no lugar do veleiro grande). Próximo: barco a motor.
-5. Dano no casco (decidido em 17/12/2026, ainda não feito): só em **tempestade com ondas gigantes, furacão** ou ao **bater em pedra**. Chuva e vento comuns não danificam.
+5. ~~Dano no casco~~ (27/12/2026): ver "Casco" no fim deste documento.
 
 ## Veleiro grande
 - Casco do Meshy a partir das imagens em `SourceArt/Items/Reference/Veleiro_Grande`; velas, timão, leme e flâmula por script
@@ -95,3 +95,24 @@ salvo (`Amount` da peça). O sarilho encaixa sozinho na lateral mais próxima, v
 servem. Se algo do barco estiver embaixo dela, ela não desce e avisa. Modelos: `blender/scripts/barco_ancora.py`.
 
 **Corrigido (26/12/2026):** depois de recarregar o mundo, o posto do piloto voltava ao padrão e o timão deixava de responder.
+
+## Casco (27/12/2026)
+
+Decisões do usuário: tempestade forte como evento à parte, resistência equilibrada, conserto com o martelo em qualquer lugar,
+e a zero o barco **afunda para sempre, com a carga boiando**.
+
+| Barco | Dura em tempestade forte | Conserto completo |
+|---|---|---|
+| Jangada | 4 min | 3 Madeira ou Tábua |
+| Jangada Aprimorada | 5 min | 5 |
+| Canoa | 5 min | 6 |
+| Veleiro Pequeno | 8 min | 10 |
+| Barco montado | 9 min + 15 s por base | 4 + 2 por base |
+
+- **Tempestade:** só com `AIoAWeather::IsStorming()` e em alto-mar (`IsOpenSea`: nenhuma terra em 60 m). Vale com ou sem ninguém a bordo.
+- **Pedra:** até 25% à velocidade máxima, nada abaixo de 150 cm/s. Areia, píer e outros barcos não danificam. O servidor confere a batida
+  de quem pilota de outra máquina (`ReceiveState`: parou de repente com pedra na proa).
+- **Conserto:** clique com o martelo no barco ou ao lado dele; até 10 golpes. Barco danificado não pode ser desmontado (seria conserto de graça).
+- **Naufrágio:** `AIoABoat::Sink` larga o piloto, espalha a carga (porão, baús, bancadas, curtume) como `AIoADroppedItem` e some em 10 s com as peças.
+- Dano salvo em `FIoASavedPiece::HullDamage` e `BuiltBoatDamage`; saves antigos carregam com o casco inteiro.
+- Números em `UIoABoatData`, categoria Hull. Os sons (batida e martelo) reaproveitam os do machado, mais graves ou mais agudos.

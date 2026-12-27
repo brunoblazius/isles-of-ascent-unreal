@@ -410,6 +410,12 @@ public:
 	/** With the hammer in hand, the recipe that improves Boat on the water (E), or null. */
 	class UIoARecipeData* BoatUpgradeFor(const class AIoABoat* Boat) const;
 
+	/** With the hammer in hand, the damaged boat within its reach (click mends it), or null. */
+	class AIoABoat* BoatToRepair() const;
+
+	/** The first of Boat's repair materials there is enough of in the bag for one blow, or null. */
+	UIoAItemData* RepairMaterialFor(const class AIoABoat* Boat) const;
+
 	/** True if the bag has every ingredient of Recipe. */
 	bool HasIngredients(const class UIoARecipeData* Recipe) const;
 
@@ -761,6 +767,9 @@ private:
 
 	UFUNCTION(Server, Reliable)
 	void Server_LeaveBoat();
+
+	/** Server: a hammer blow lands on Boat's hull. */
+	void RepairBoat(class AIoABoat* Boat);
 
 	UFUNCTION(Server, Unreliable)
 	void Server_BoatState(class AIoABoat* Boat, FIoABoatState State);

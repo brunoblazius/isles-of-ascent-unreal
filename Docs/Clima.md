@@ -131,3 +131,10 @@ Fica em `UIoAVitalsComponent` (servidor), na barra **Calor** do HUD.
 - **Ondas na praia:** `M_Mar_Arrebentacao` sobre 29 malhas `Praia_Ondas_*` que acompanham a costa das duas ilhas. A onda vem, quebra,
   a espuma sobe a areia e volta. Lê `MPC_Mar.Forca` (0 calmo, 1 tempestade). Penhascos ficam sem.
 - **Refazer a faixa** (se o terreno da costa mudar): medir o relevo, `blender/scripts/praia_faixa.py` e `SourceArt/Terreno/praia_material.py`.
+
+## Tempestade forte (27/12/2026)
+
+- Uma em cada 5 chuvas (`StormChance`), avisada na tela 60 s antes (`StormWarning`). Vento de 750 a 950, ondas de até 3,8 vezes
+  (`StormWaveScale`; a chuva comum vai até 2,6), céu mais escuro e raios mais frequentes. Dura o mesmo que uma chuva: 2 a 5 min.
+- Quebra o casco dos barcos em alto-mar: ver `Barcos_Evolucao.md`.
+- Testes: `IoA.Storm 1` começa já, `IoA.Storm 2` começa com o aviso, `IoA.Storm 0` termina.

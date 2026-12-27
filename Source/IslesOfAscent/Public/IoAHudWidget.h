@@ -83,6 +83,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> BreathRow;
 
+	/** Hull of the boat the player is on or mending, while it is damaged. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UProgressBar> HullBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> HullRow;
+
 	UPROPERTY(Transient)
 	TObjectPtr<class UProgressBar> ThirstBar;
 

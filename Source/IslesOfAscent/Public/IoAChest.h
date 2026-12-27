@@ -30,6 +30,7 @@ public:
 	virtual float GetOpenReach() const { return 0.f; }
 
 	/** Server only. Adds as many as fit; returns how many were added. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Chest")
 	int32 AddItem(UIoAItemData* Item, int32 Count, float Wear = 0.f);
 
 	/** Server only. Removes up to Count, from the stack at First before any other; returns how many were removed. */

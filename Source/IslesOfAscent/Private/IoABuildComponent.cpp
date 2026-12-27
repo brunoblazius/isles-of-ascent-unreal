@@ -1111,6 +1111,17 @@ void UIoABuildComponent::Server_Demolish_Implementation(AIoABuildPiece* Piece)
 		Inv->SendNotice(Why);
 		return;
 	}
+	// Taking a broken boat down and putting it back would mend it for nothing.
+	const AIoABoat* Hull = Cast<AIoABoat>(Piece);
+	if (!Hull && Boat && PlaceableOf(Recipe) && PlaceableOf(Recipe)->Snap == EIoASnap::BoatBase)
+	{
+		Hull = Boat;
+	}
+	if (Hull && (Hull->IsSinking() || Hull->GetHullDamage() > 0.f))
+	{
+		Inv->SendNotice(FText::FromString(TEXT("Conserte o casco antes de desmontar")));
+		return;
+	}
 	// A chest is emptied into the bag first; one whose contents do not fit stays up.
 	if (AIoAChest* Chest = Cast<AIoAChest>(Piece); Chest && Chest->GetItems().Num() > 0)
 	{

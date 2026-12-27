@@ -49,6 +49,7 @@
 #include "IoAFishingFloat.h"
 #include "IoAFootstepComponent.h"
 #include "IoABoat.h"
+#include "IoABoatData.h"
 #include "IoABuiltBoat.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/StaticMesh.h"
@@ -1367,6 +1368,23 @@ void UIoAInventoryComponent::Server_UseTool_Implementation()
 				}
 			}
 		}), FMath::Max(ImpactDelay, 0.01f), false);
+		Multicast_PlayHarvest(Montage);
+		return;
+	}
+
+	// The hammer on a damaged hull.
+	if (AIoABoat* Broken = BoatToRepair())
+	{
+		if (RepairMaterialFor(Broken))
+		{
+			FTimerHandle Timer;
+			TWeakObjectPtr<AIoABoat> WeakBoat = Broken;
+			GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, WeakBoat] { RepairBoat(WeakBoat.Get()); }), FMath::Max(ImpactDelay, 0.01f), false);
+		}
+		else
+		{
+			Client_Notice(FText::FromString(TEXT("Precisa de Madeira ou Tábua para consertar o casco")));
+		}
 		Multicast_PlayHarvest(Montage);
 		return;
 	}
@@ -2915,7 +2933,7 @@ AIoABoat* UIoAInventoryComponent::BoatInReach() const
 		{
 			continue;
 		}
-		if (It->IsUsable() && (!It->GetPilot() || It->NeedsToClimb(Cast<ACharacter>(Pawn))) && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToBoat.GetSafeNormal2D()) > 0.35f))
+		if (It->IsUsable() && !It->IsSinking() && (!It->GetPilot() || It->NeedsToClimb(Cast<ACharacter>(Pawn))) && Distance < BestDistance && (Distance < 120.f || FVector::DotProduct(Facing, ToBoat.GetSafeNormal2D()) > 0.35f))
 		{
 			Best = *It;
 			BestDistance = Distance;
@@ -2955,6 +2973,73 @@ UIoARecipeData* UIoAInventoryComponent::BoatUpgradeFor(const AIoABoat* Boat) con
 {
 	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
 	return Boat && Tool && Tool->bIsBuildTool ? Boat->GetUpgradeRecipe() : nullptr;
+}
+
+AIoABoat* UIoAInventoryComponent::BoatToRepair() const
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const UIoAItemData* Tool = GetEquipped(EIoAEquipSlot::Hand);
+	if (!Character || !Tool || !Tool->bIsBuildTool || PilotedBoat())
+	{
+		return nullptr;
+	}
+	AIoABoat* Best = nullptr;
+	float BestDistance = 180.f;
+	for (TActorIterator<AIoABoat> It(GetWorld()); It; ++It)
+	{
+		// From its deck, or beside it: on the beach, on a pier or swimming.
+		const float Distance = It->IsAboard(Character) ? -1.f : It->DistanceTo(Character->GetActorLocation());
+		if (It->GetHullDamage() > 0.f && !It->IsSinking() && Distance < BestDistance
+			&& FMath::Abs(It->GetActorLocation().Z - Character->GetActorLocation().Z) < 700.f)
+		{
+			Best = *It;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+
+UIoAItemData* UIoAInventoryComponent::RepairMaterialFor(const AIoABoat* Boat) const
+{
+	const UIoABoatData* Data = Boat ? Boat->GetBoatData() : nullptr;
+	if (!Data)
+	{
+		return nullptr;
+	}
+	float Share = 0.f;
+	int32 Cost = 1;
+	Boat->GetRepairStep(Share, Cost);
+	for (UIoAItemData* Item : Data->RepairMaterials)
+	{
+		if (Item && CountItem(Item) >= Cost)
+		{
+			return Item;
+		}
+	}
+	return nullptr;
+}
+
+void UIoAInventoryComponent::RepairBoat(AIoABoat* Boat)
+{
+	UIoAItemData* Material = Boat && Boat == BoatToRepair() ? RepairMaterialFor(Boat) : nullptr;
+	if (!Material)
+	{
+		return;
+	}
+	float Share = 0.f;
+	int32 Cost = 1;
+	Boat->GetRepairStep(Share, Cost);
+	if (!RemoveItem(Material, Cost))
+	{
+		return;
+	}
+	Boat->DamageHull(-Share);
+	Boat->Multicast_HullSound(GetOwner()->GetActorLocation(), false);
+	WearEquipped(EIoAEquipSlot::Hand, 1.f);
+	if (Boat->GetHullDamage() <= 0.f)
+	{
+		Client_Notice(FText::FromString(TEXT("Casco consertado")));
+	}
 }
 
 bool UIoAInventoryComponent::HasIngredients(const UIoARecipeData* Recipe) const
