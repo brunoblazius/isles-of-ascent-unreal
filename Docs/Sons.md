@@ -64,7 +64,7 @@
 - `UIoAFootstepComponent`, criado pelo inventário em cada personagem e em cada máquina: observa os ossos dos pés e toca quando
   um deles encosta no chão. Fora da tela, conta por distância. `IoA.StepLog 1` escreve cada passo no log.
 - Sons e volumes em `/Game/IoA/Audio/Passos/DA_Passos`, por tipo de chão. Só a **grama** tem som (camada `LI_Grass` do terreno,
-  material físico `PM_Grama`). Areia, madeira e pedra ficam mudas de propósito.
+  material físico `PM_Grama`).
 - Sons do pacote grátis [Character Footsteps (Dirt & Grass)](https://nebula-audio.itch.io/character-footsteps-rock-grass-pack-1),
   de **nebula audio** (citar nos créditos). O autor libera o uso em jogos comerciais nos comentários: "Yes! it's royalty free".
 - Andando: `S_Passo_Andar_01..06`. Correndo: `S_Passo_Correr_01..07`, mais fortes com Shift. O pé e a grama vêm juntos em cada som.
@@ -72,6 +72,12 @@
   porque a pisada seguinte vem em 0,30 s, ou 0,255 s com Shift. Som mais longo ou com batida dupla **soa como eco**.
 - Descartados: passos gerados na ElevenLabs um a um e em duas camadas (`passos_camadas.py`), artificiais e com eco (27/12/2026).
   A segunda camada (`Brush`) continua no código, vazia. Pendente: som conforme o calçado e couro rangendo.
+
+### Areia, madeira e pedra
+- `S_Passo_Areia_01..08`, `S_Passo_Madeira_01..05` e `S_Passo_Pedra_01..08`, os mesmos andando e correndo (o volume muda).
+  Cortados por `SourceArt/Audio/passos_superficies.py` de três caminhadas da ElevenLabs (**plano grátis: trocar ou gerar de novo antes de vender**).
+- **Areia** (`PM_Areia`): camada `LI_Sand` do terreno. **Madeira**: tudo que o jogador constrói e os barcos, de qualquer material.
+  **Pedra** (`PM_Pedra`): camada `LI_Rock`, rochas espalhadas e o que não tem material físico. A trilha (`LI_Trail`) soa como grama.
 
 ## Como funciona (ferramentas)
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
