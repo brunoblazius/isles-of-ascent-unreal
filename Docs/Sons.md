@@ -53,6 +53,20 @@
   substitui o vento com folhas entre 15 e 80 m. Tudo fica mais alto com o mar agitado e abafado debaixo de teto.
 - Volume do jogador: controle **Mar** em Configurações; o **Vento** vale para os dois ventos.
 
+## Coleta à mão
+
+- `GatherSounds` em cada item: toca quando ele é colhido com E ou pego do chão, para todos os jogadores. Vazio = mudo.
+- Frutinhas: `S_Coleta_Folhas_01` (sacudida de folhas). Fibra: `S_Coleta_Fibra_01/02` (arrancar). Cortados por
+  `SourceArt/Audio/coleta_sons.py`. Os outros itens ainda não têm som.
+
+## Passos
+
+- `UIoAFootstepComponent`, criado pelo inventário em cada personagem e em cada máquina: observa os ossos dos pés e toca quando
+  um deles encosta no chão. Fora da tela, conta por distância. `IoA.StepLog 1` escreve cada passo no log.
+- Sons e volumes em `/Game/IoA/Audio/Passos/DA_Passos`, por tipo de chão. Só a **grama** tem som (camada `LI_Grass` do terreno,
+  material físico `PM_Grama`). Areia, madeira e pedra ficam mudas de propósito.
+- Seis passos de três gravações (2, 3 e 4), cortados por `SourceArt/Audio/passos_sons.py`, com a pancada a 0,03 s do começo.
+
 ## Como funciona (ferramentas)
 - `UIoAItemData::HarvestSounds` e `HarvestSoundVolume`: os sons da ferramenta ao acertar o que ela coleta.
   Outra ferramenta só precisa da lista preenchida no seu Data Asset.

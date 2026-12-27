@@ -611,7 +611,14 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_HarvestSound(const UIoAItemData* Tool, FVector_NetQuantize Where);
 
-	/** The last of the tool's HarvestSounds played on this machine. */
+	/** Everyone hears an item being gathered by hand or picked up. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_GatherSound(const UIoAItemData* Item, FVector_NetQuantize Where);
+
+	/** Plays one of Sounds, never the same twice in a row, with a little variation. */
+	void PlayOneOf(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& Where, float Volume);
+
+	/** The last sound PlayOneOf picked on this machine. */
 	int32 LastHarvestSound = INDEX_NONE;
 
 	UFUNCTION(Client, Reliable)

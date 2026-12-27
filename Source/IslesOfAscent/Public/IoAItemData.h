@@ -335,6 +335,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand", ClampMin = 0))
 	float HarvestSoundVolume = 1.f;
 
+	/** Played where this item is gathered by hand or picked up from the ground; one at random. Empty = silent. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Sound")
+	TArray<TObjectPtr<class USoundBase>> GatherSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Sound", meta = (ClampMin = 0))
+	float GatherSoundVolume = 1.f;
+
 	/** In the hand, opens the build menu (right click) and places pieces (left click). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool", meta = (EditCondition = "EquipSlot == EIoAEquipSlot::Hand"))
 	bool bIsBuildTool = false;

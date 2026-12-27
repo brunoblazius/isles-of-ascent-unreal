@@ -47,6 +47,7 @@
 #include "IoAArrow.h"
 #include "IoADroppedItem.h"
 #include "IoAFishingFloat.h"
+#include "IoAFootstepComponent.h"
 #include "IoABoat.h"
 #include "IoABuiltBoat.h"
 #include "Camera/CameraComponent.h"
@@ -103,6 +104,13 @@ void UIoAInventoryComponent::BeginPlay()
 	if (USkeletalMeshComponent* Body = FindMeshComponent(BodyComponentName))
 	{
 		TorsoSkinMaterial = Body->GetMaterial(TorsoSkinMaterialIndex);
+		// Heard on every machine: each one adds its own to every character.
+		if (GetNetMode() != NM_DedicatedServer)
+		{
+			UIoAFootstepComponent* Steps = NewObject<UIoAFootstepComponent>(GetOwner());
+			Steps->Body = Body;
+			Steps->RegisterComponent();
+		}
 	}
 	ApplyClothing();
 	if (GetOwner()->HasAuthority())
@@ -813,7 +821,23 @@ void UIoAInventoryComponent::Multicast_PlayHarvest_Implementation(UAnimMontage* 
 
 void UIoAInventoryComponent::Multicast_HarvestSound_Implementation(const UIoAItemData* Tool, FVector_NetQuantize Where)
 {
-	const int32 Count = Tool ? Tool->HarvestSounds.Num() : 0;
+	if (Tool)
+	{
+		PlayOneOf(Tool->HarvestSounds, Where, Tool->HarvestSoundVolume);
+	}
+}
+
+void UIoAInventoryComponent::Multicast_GatherSound_Implementation(const UIoAItemData* Item, FVector_NetQuantize Where)
+{
+	if (Item)
+	{
+		PlayOneOf(Item->GatherSounds, Where, Item->GatherSoundVolume);
+	}
+}
+
+void UIoAInventoryComponent::PlayOneOf(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& Where, float Volume)
+{
+	const int32 Count = Sounds.Num();
 	if (Count == 0 || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
@@ -824,9 +848,9 @@ void UIoAInventoryComponent::Multicast_HarvestSound_Implementation(const UIoAIte
 		Pick = (Pick + 1) % Count;
 	}
 	LastHarvestSound = Pick;
-	if (USoundBase* Sound = Tool->HarvestSounds[Pick])
+	if (USoundBase* Sound = Sounds[Pick])
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, Tool->HarvestSoundVolume * FMath::FRandRange(0.88f, 1.f), FMath::FRandRange(0.93f, 1.07f));
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, Volume * FMath::FRandRange(0.88f, 1.f), FMath::FRandRange(0.93f, 1.07f));
 	}
 }
 
@@ -1215,6 +1239,11 @@ bool UIoAInventoryComponent::HarvestTarget(const FIoAHarvestTarget& Target)
 	}
 	if (bHarvested)
 	{
+		const UIoAItemData* Gathered = Target.Yield();
+		if (!Tool && Gathered && !Gathered->GatherSounds.IsEmpty())
+		{
+			Multicast_GatherSound(Gathered, Target.Location);
+		}
 		AddKnowledge(PointsPerHarvest);
 		if (Tool && Tool == GetEquipped(EIoAEquipSlot::Hand))
 		{
@@ -1743,6 +1772,10 @@ void UIoAInventoryComponent::Server_PickUpDrop_Implementation(AIoADroppedItem* D
 	const int32 Added = AddItem(Drop->GetItem(), Drop->GetCount(), Drop->GetWear());
 	if (Added > 0)
 	{
+		if (!Drop->GetItem()->GatherSounds.IsEmpty())
+		{
+			Multicast_GatherSound(Drop->GetItem(), Drop->GetActorLocation());
+		}
 		Drop->Take(Added);
 	}
 	else
